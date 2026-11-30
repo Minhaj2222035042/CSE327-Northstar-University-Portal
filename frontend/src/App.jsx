@@ -1,4 +1,6 @@
 
+import FacultyPortal from "./pages/FacultyPortal";
+import { emptyRecords, studentAttendance, studentGrades } from "./services/faculty";
 import { useState } from "react";
 import StudentDashboard from "./pages/StudentDashboard";
 import CourseCatalog from "./pages/CourseCatalog";
@@ -23,7 +25,22 @@ const menuItems = [
   { icon: "▣", label: "Billing" },
 ];
 
+const facultyMenu = ['Dashboard', 'Assigned Sections', 'Student Roster', 'Record Attendance', 'Grade Entry', 'Payment History', 'Change History'].map(label => ({ label, icon: '▤' }));
+const storageKey = 'northstar.faculty.v1';
 function App() {
+  const [role, setRole] = useState('Student');
+  const [storageError, setStorageError] = useState('');
+  const [records, setRecords] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey));
+      return saved && saved.sessions && saved.grades && Array.isArray(saved.history) ? saved : emptyRecords();
+    } catch { return emptyRecords(); }
+  });
+  function commit(next) {
+    try { localStorage.setItem(storageKey, JSON.stringify(next)); }
+    catch { setStorageError('Browser storage is unavailable. Changes were not saved.'); throw new Error('Could not save. Enable browser storage and try again.'); }
+    setStorageError(''); setRecords(next);
+  }
   const [activePage, setActivePage] = useState("Dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -45,7 +62,7 @@ function App() {
         </div>
 
         <nav className="space-y-2 p-4">
-          {menuItems.map((item) => (
+          {(role === 'Faculty' ? facultyMenu : menuItems).map((item) => (
             <button
               key={item.label}
               onClick={() => {
@@ -65,7 +82,7 @@ function App() {
         </nav>
 
         <div className="absolute bottom-0 w-full border-t border-slate-800 p-5">
-          <p className="text-sm font-semibold">Student Portal</p>
+          <p className="text-sm font-semibold">{role} Portal</p>
           <p className="text-xs text-slate-400">
             Academic Management System
           </p>
@@ -104,16 +121,22 @@ function App() {
           </div>
 
           <div className="flex items-center gap-3">
+            <label className="text-xs text-slate-500">Demo role
+              <select aria-label="Demo role" className="ml-2 rounded-lg border border-slate-300 p-2 text-sm text-slate-800" value={role} onChange={e => { setRole(e.target.value); setActivePage('Dashboard'); setSidebarOpen(false); }}>
+                <option>Student</option><option>Faculty</option>
+              </select>
+            </label>
             <span className="hidden text-sm text-slate-600 sm:block">
-              Demo Student
+              Demo {role}
             </span>
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-cyan-100 font-bold text-cyan-700">
-              DS
+              {role === 'Faculty' ? 'DF' : 'DS'}
             </div>
           </div>
         </header>
 <main className="mx-auto max-w-7xl p-5 md:p-8">
-  {activePage === "Dashboard" ? (
+  {storageError && <p role="alert" className="mb-4 rounded-lg bg-red-50 p-4 text-red-800">{storageError}</p>}
+  {role === 'Faculty' ? <FacultyPortal key={activePage} page={activePage} records={records} commit={commit} /> : activePage === "Dashboard" ? (
     <StudentDashboard />
   ) : activePage === "Course Catalog" ? (
     <CourseCatalog />
@@ -123,9 +146,9 @@ function App() {
 ) : activePage === "Class Schedule" ? (
   <ClassSchedule />
 ) : activePage === "Attendance" ? (
-  <StudentAttendance />
+  <StudentAttendance liveRecords={studentAttendance(records)} />
 ) : activePage === "Grade Sheet" ? (
-  <StudentGradeSheet />
+  <StudentGradeSheet publishedRecords={studentGrades(records)} />
 
 ) : activePage === "Course Advisor" ? (
   <CourseAdvisor />

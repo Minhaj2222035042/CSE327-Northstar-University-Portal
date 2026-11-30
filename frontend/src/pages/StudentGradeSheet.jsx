@@ -1,5 +1,5 @@
 
-const gradeRecords = [
+const sampleGradeRecords = [
   {
     code: "CSE115",
     title: "Programming Language I",
@@ -42,10 +42,6 @@ const gradeRecords = [
   },
 ];
 
-const semesterNames = [
-  ...new Set(gradeRecords.map((record) => record.semester)),
-];
-
 function calculateGPA(records) {
   const totalCredits = records.reduce(
     (sum, record) => sum + record.credits,
@@ -62,7 +58,9 @@ function calculateGPA(records) {
   return (qualityPoints / totalCredits).toFixed(2);
 }
 
-export default function StudentGradeSheet() {
+export default function StudentGradeSheet({ publishedRecords = [] }) {
+  const gradeRecords = [...sampleGradeRecords, ...publishedRecords];
+  const semesterNames = [...new Set(gradeRecords.map(r => r.semester))];
   const completedCredits = gradeRecords.reduce(
     (sum, record) => sum + record.credits,
     0

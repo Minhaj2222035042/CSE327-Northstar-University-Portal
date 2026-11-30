@@ -1,5 +1,5 @@
 
-const attendanceRecords = [
+const sampleAttendanceRecords = [
   {
     code: "CSE327",
     title: "Software Engineering",
@@ -23,7 +23,8 @@ const attendanceRecords = [
   },
 ];
 
-export default function StudentAttendance() {
+export default function StudentAttendance({ liveRecords = [] }) {
+  const attendanceRecords = [...sampleAttendanceRecords.filter(s => !liveRecords.some(r => r.code === s.code)), ...liveRecords];
   const totalClasses = attendanceRecords.reduce(
     (sum, course) => sum + course.total,
     0
@@ -53,7 +54,7 @@ export default function StudentAttendance() {
         </h2>
 
         <p className="mt-2 text-sm text-slate-300">
-          Track your course-wise attendance and overall
+          Track your course-wise demo attendance and overall
           class participation.
         </p>
       </section>
@@ -98,7 +99,7 @@ export default function StudentAttendance() {
         </h3>
 
         <p className="mt-1 text-sm text-slate-500">
-          Fall 2026 attendance overview
+          Fall 2026 · CSE327/CSE331 reflect saved faculty demo sessions; CSE273 is a static sample.
         </p>
 
         <div className="mt-6 grid gap-5 md:grid-cols-2">
