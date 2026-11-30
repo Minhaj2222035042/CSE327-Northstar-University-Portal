@@ -6,6 +6,9 @@ import CourseRegistration from "./pages/CourseRegistration";
 import ClassSchedule from "./pages/ClassSchedule";
 import CourseAdvisor from "./pages/CourseAdvisor";
 import StudentBilling from "./pages/StudentBilling";
+import StudentAttendance from "./pages/StudentAttendance";
+import StudentGradeSheet from "./pages/StudentGradeSheet";
+
 
 
 
@@ -14,6 +17,8 @@ const menuItems = [
   { icon: "▤", label: "Course Catalog" },
   { icon: "✎", label: "Registration" },
   { icon: "▦", label: "Class Schedule" },
+  { icon: "✓", label: "Attendance" },
+  { icon: "▤", label: "Grade Sheet" },
   { icon: "✦", label: "Course Advisor" },
   { icon: "▣", label: "Billing" },
 ];
@@ -114,10 +119,17 @@ function App() {
     <CourseCatalog />
   ) : activePage === "Registration" ? (
     <CourseRegistration />
-  ) : activePage === "Class Schedule" ? (
-    <ClassSchedule />
-  ) : activePage === "Course Advisor" ? (
-    <CourseAdvisor />
+  
+) : activePage === "Class Schedule" ? (
+  <ClassSchedule />
+) : activePage === "Attendance" ? (
+  <StudentAttendance />
+) : activePage === "Grade Sheet" ? (
+  <StudentGradeSheet />
+
+) : activePage === "Course Advisor" ? (
+  <CourseAdvisor />
+
   ) : activePage === "Billing" ? (
     <StudentBilling />
   ) : (
