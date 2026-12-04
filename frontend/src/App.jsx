@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { testBackendConnection } from "./api/testConnection";
 
 import FacultyPortal from "./pages/FacultyPortal";
 import AdminPortal from "./pages/AdminPortal";
@@ -61,6 +62,7 @@ const initials = {
 const storageKey = "northstar.faculty.v1";
 
 export default function App() {
+
   const [role, setRole] = useState("Student");
   const [activePage, setActivePage] = useState("Dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -84,6 +86,23 @@ export default function App() {
       return emptyRecords();
     }
   });
+  const [apiStatus, setApiStatus] = useState("checking");
+  const [apiMessage, setApiMessage] = useState(
+    "Checking database connection..."
+  );
+  useEffect(() => {
+    testBackendConnection()
+      .then((data) => {
+        setApiStatus("connected");
+        setApiMessage(
+          `${data.message} Database: ${data.database}`
+        );
+      })
+      .catch((error) => {
+        setApiStatus("error");
+        setApiMessage(error.message);
+      });
+  }, []);
 
   function commit(next) {
     try {
@@ -169,9 +188,8 @@ export default function App() {
       {/* Sidebar */}
       <aside
         id="portal-sidebar"
-        className={`fixed inset-y-0 left-0 z-30 flex w-64 flex-col bg-slate-950 text-white transition-transform duration-300 lg:translate-x-0 ${
-          sidebarOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
+        className={`fixed inset-y-0 left-0 z-30 flex w-64 flex-col bg-slate-950 text-white transition-transform duration-300 lg:translate-x-0 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
       >
         <div className="border-b border-slate-800 px-6 py-6">
           <h1 className="text-xl font-bold text-cyan-400">
@@ -198,11 +216,10 @@ export default function App() {
                 setActivePage(item.label);
                 setSidebarOpen(false);
               }}
-              className={`flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-sm transition ${
-                activePage === item.label
-                  ? "bg-cyan-500 font-semibold text-slate-950"
-                  : "text-slate-300 hover:bg-slate-800"
-              }`}
+              className={`flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-sm transition ${activePage === item.label
+                ? "bg-cyan-500 font-semibold text-slate-950"
+                : "text-slate-300 hover:bg-slate-800"
+                }`}
             >
               <span aria-hidden="true" className="text-lg">
                 {item.icon}
@@ -288,6 +305,19 @@ export default function App() {
         </header>
 
         <main className="mx-auto max-w-7xl p-5 md:p-8">
+
+          <div
+            className={`mb-5 rounded-xl p-4 text-sm ${apiStatus === "connected"
+                ? "bg-green-100 text-green-800"
+                : apiStatus === "error"
+                  ? "bg-red-100 text-red-800"
+                  : "bg-yellow-100 text-yellow-800"
+              }`}
+          >
+            <strong>Database Status: </strong>
+            {apiMessage}
+          </div>
+
           {storageError && (
             <p
               role="alert"
