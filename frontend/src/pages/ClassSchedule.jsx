@@ -1,33 +1,6 @@
+import { usePortal } from "../context/usePortal.js";
 
-const sampleClasses = [
-  {
-    code: "CSE327",
-    title: "Software Engineering",
-    section: "1",
-    days: ["Sunday", "Tuesday"],
-    time: "10:00 AM - 11:30 AM",
-    room: "TBA",
-    color: "bg-cyan-50 border-cyan-200 text-cyan-900",
-  },
-  {
-    code: "CSE331",
-    title: "Computer Organization and Architecture",
-    section: "2",
-    days: ["Monday", "Wednesday"],
-    time: "11:30 AM - 1:00 PM",
-    room: "TBA",
-    color: "bg-indigo-50 border-indigo-200 text-indigo-900",
-  },
-  {
-    code: "CSE273",
-    title: "Introduction to Theory of Computation",
-    section: "1",
-    days: ["Sunday", "Tuesday"],
-    time: "1:00 PM - 2:30 PM",
-    room: "TBA",
-    color: "bg-emerald-50 border-emerald-200 text-emerald-900",
-  },
-];
+
 
 const weekdays = [
   "Sunday",
@@ -38,6 +11,47 @@ const weekdays = [
 ];
 
 export default function ClassSchedule() {
+  const { data, role, selectedStudentId } = usePortal();
+
+  const studentId =
+    role === "Admin" ? selectedStudentId : "2026001";
+
+  const enrolledIds = new Set(
+    data.enrollments
+      .filter(e => e.studentId === studentId)
+      .map(e => e.sectionId)
+  );
+
+  const dayNames = {
+    Sun: "Sunday",
+    Mon: "Monday",
+    Tue: "Tuesday",
+    Wed: "Wednesday",
+    Thu: "Thursday",
+    Fri: "Friday",
+    Sat: "Saturday",
+  };
+
+  const sampleClasses = data.sections
+    .filter(s => enrolledIds.has(s.id) && s.active !== false)
+    .map(section => {
+      const schedule = String(section.schedule || "");
+      const days = Array.isArray(section.days)
+        ? section.days.map(day => dayNames[day] || day)
+        : Object.entries(dayNames)
+            .filter(([short, full]) =>
+              new RegExp(`\\b(${short}|${full})\\b`, "i").test(schedule)
+            )
+            .map(([, full]) => full);
+
+      return {
+        ...section,
+        days,
+        time: section.time || schedule || "TBA",
+        room: section.room || "TBA",
+        color: "bg-cyan-50 border-cyan-200 text-cyan-900",
+      };
+    });
   const totalSessions = sampleClasses.reduce(
     (total, course) => total + course.days.length,
     0
@@ -199,9 +213,9 @@ export default function ClassSchedule() {
       </section>
 
       <p className="text-xs text-slate-500">
-        Demo timetable — course times and rooms are sample
+        Shared enrollment timetable — course times and rooms are sample
         information. The downloaded CSV contains this demo
-        schedule, not verified enrollment records.
+        schedule from the shared demo enrollment records.
       </p>
     </div>
   );

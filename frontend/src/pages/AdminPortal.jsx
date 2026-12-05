@@ -1,85 +1,7 @@
 import { useState } from "react";
 
-function createAdminActivity(action) {
-  return {
-    id: crypto.randomUUID(),
-    at: new Date().toISOString(),
-    author: "Demo Admin",
-    action,
-  };
-}
-
-function createReviewDetails(status, note) {
-  return {
-    status,
-    note,
-    reviewedBy: "Demo Admin",
-    reviewedAt: new Date().toISOString(),
-  };
-}
-
-const storageKey = "northstar.admin.v1";
-
-const teachers = [
-  "Demo Faculty",
-  "Demo Faculty Two",
-  "Demo Faculty Three",
-];
-
-const initial = {
-  sections: [
-    {
-      id: "S1",
-      code: "CSE327",
-      title: "Software Engineering",
-      section: "1",
-      capacity: 30,
-      enrolled: 4,
-      teacher: "Demo Faculty",
-      active: true,
-    },
-    {
-      id: "S2",
-      code: "CSE331",
-      title: "Computer Organization and Architecture",
-      section: "2",
-      capacity: 30,
-      enrolled: 3,
-      teacher: "Demo Faculty",
-      active: true,
-    },
-  ],
-  payments: [
-    {
-      id: "PAY-101",
-      student: "Demo Student",
-      studentId: "2026001",
-      amount: 20000,
-      date: "2026-11-25",
-      reference: "DEMO-TXN-101",
-      status: "Pending",
-    },
-    {
-      id: "PAY-102",
-      student: "Student Two",
-      studentId: "2026002",
-      amount: 15000,
-      date: "2026-11-24",
-      reference: "DEMO-TXN-102",
-      status: "Pending",
-    },
-    {
-      id: "PAY-103",
-      student: "Student Three",
-      studentId: "2026003",
-      amount: 25000,
-      date: "2026-11-23",
-      reference: "DEMO-TXN-103",
-      status: "Verified",
-    },
-  ],
-  history: [],
-};
+import { usePortal } from "../context/usePortal.js";
+import { saveSection as persistSection, assignFaculty, reviewPayment } from "../services/adminService.js";
 
 const blank = {
   code: "",
@@ -110,20 +32,16 @@ const money = (value) =>
 export default function AdminPortal() {
   const [tab, setTab] = useState("Dashboard");
 
-  const [data, setData] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(storageKey));
-
-      return saved &&
-        Array.isArray(saved.sections) &&
-        Array.isArray(saved.payments) &&
-        Array.isArray(saved.history)
-        ? saved
-        : initial;
-    } catch {
-      return initial;
-    }
-  });
+  const { data: shared, actor, commitChange } = usePortal();
+  const teachers = shared.faculty.map(f => f.name);
+  const data = {
+    sections: shared.sections.map(s => ({ ...s, active: s.active !== false,
+      enrolled: shared.enrollments.filter(e => e.sectionId === s.id).length,
+      teacher: shared.faculty.find(f => f.id === s.facultyId)?.name || "" })),
+    payments: shared.studentPayments,
+    history: shared.activityHistory.map(h => ({ ...h, action: h.action || h.kind,
+      author: h.actorName || h.author, at: h.timestamp || h.at })),
+  };
 
   const [form, setForm] = useState(blank);
   const [editing, setEditing] = useState(null);
@@ -139,184 +57,52 @@ export default function AdminPortal() {
     setMessage(text);
   }
 
-  function save(next, action) {
+  function apply(permission, updater, action, targetType, targetId, previousValue, newValue, note = "") {
     try {
-      const updated = {
-        ...next,
-        history: [
-          createAdminActivity(action),
-          ...data.history,
-        ],
-      };
-
-      localStorage.setItem(storageKey, JSON.stringify(updated));
-      setData(updated);
-      setError(false);
-      setMessage("Saved in this browser.");
-      return true;
-    } catch {
-      fail("Could not save. Enable browser storage and try again.");
-      return false;
-    }
+      commitChange(permission, updater, { action, targetType, targetId, previousValue, newValue, note });
+      setError(false); setMessage("Saved to shared portal records."); return true;
+    } catch (e) { fail(e.message); return false; }
   }
 
   function saveSection(event) {
     event.preventDefault();
-
-    const code = form.code.trim().toUpperCase();
-    const title = form.title.trim();
-    const section = form.section.trim();
-    const capacity = Number(form.capacity);
-    const current = data.sections.find((s) => s.id === editing);
-
-    if (!code || !title || !section) {
-      fail("Course code, title and section are required.");
-      return;
-    }
-
-    if (!Number.isInteger(capacity) || capacity < 1) {
-      fail("Capacity must be a positive whole number.");
-      return;
-    }
-
-    if (capacity < (current?.enrolled || 0)) {
-      fail("Capacity cannot be lower than enrolled students.");
-      return;
-    }
-
-    const duplicate = data.sections.some(
-      (s) =>
-        s.id !== editing &&
-        s.code === code &&
-        s.section.toLowerCase() === section.toLowerCase()
-    );
-
-    if (duplicate) {
-      fail("This course and section already exist.");
-      return;
-    }
-
-    const record = {
-      ...(current || {
-        id: crypto.randomUUID(),
-        enrolled: 0,
-        teacher: "",
-        active: true,
-      }),
-      code,
-      title,
-      section,
-      capacity,
-    };
-
-    const sections = editing
-      ? data.sections.map((s) =>
-          s.id === editing ? record : s
-        )
-      : [...data.sections, record];
-
-    const success = save(
-      { ...data, sections },
-      `${editing ? "Updated" : "Created"} ${code}, section ${section}`
-    );
-
-    if (success) {
-      setEditing(null);
-      setForm(blank);
-    }
+    const old = shared.sections.find(s => s.id === editing);
+    try {
+      const next = persistSection(shared, { ...form, id: editing || undefined });
+      const record = editing ? next.sections.find(s => s.id === editing) : next.sections.at(-1);
+      if (apply("admin.manageSections", current => {
+        const result = persistSection(current, { ...form, id: editing || undefined });
+        if (!editing) result.sections[result.sections.length - 1].id = record.id;
+        return result;
+      }, editing ? "Section updated" : "Section created", "Section", record.id, old || null, record)) {
+        setEditing(null); setForm(blank);
+      }
+    } catch (e) { fail(e.message); }
   }
 
   function assignTeacher(section, teacher) {
-    if (!section.active) {
-      fail("Restore this section before assigning faculty.");
-      return;
-    }
-
-    if (teacher && !teachers.includes(teacher)) {
-      fail("Choose a listed faculty member.");
-      return;
-    }
-
-    if (teacher === section.teacher) return;
-
-    save(
-      {
-        ...data,
-        sections: data.sections.map((s) =>
-          s.id === section.id ? { ...s, teacher } : s
-        ),
-      },
-      `${section.code}/${section.section}: ${
-        section.teacher || "Unassigned"
-      } → ${teacher || "Unassigned"}`
-    );
+    if (!section.active) return fail("Restore this section before assigning faculty.");
+    const id = shared.faculty.find(f => f.name === teacher)?.id || null;
+    if (teacher && !id) return fail("Unknown faculty.");
+    if (id === section.facultyId) return;
+    apply("admin.assignFaculty", current => assignFaculty(current, section.id, id),
+      "Faculty assignment changed", "Section", section.id, section.facultyId, id);
   }
 
   function toggleSection(section) {
-    if (
-      section.active &&
-      !window.confirm(
-        `Archive ${section.code}/${section.section}? Existing enrollments will be retained.`
-      )
-    ) {
-      return;
-    }
-
-    save(
-      {
-        ...data,
-        sections: data.sections.map((s) =>
-          s.id === section.id
-            ? { ...s, active: !s.active }
-            : s
-        ),
-      },
-      `${section.active ? "Archived" : "Restored"} ${
-        section.code
-      }/${section.section}`
-    );
+    if (section.active && !window.confirm("Archive this section? Existing enrollments are retained.")) return;
+    apply("admin.manageSections", current => ({ ...current, sections: current.sections.map(s =>
+      s.id === section.id ? { ...s, active: !section.active } : s) }),
+      section.active ? "Section archived" : "Section restored", "Section", section.id, section.active, !section.active);
   }
 
   function confirmPayment() {
-    const payment = data.payments.find(
-      (item) => item.id === review?.id
-    );
-
-    if (!payment || payment.status !== "Pending") {
-      setReview(null);
-      fail("Only pending payments can be reviewed.");
-      return;
-    }
-
-    if (!["Verified", "Rejected"].includes(review.status)) {
-      fail("Choose a valid review outcome.");
-      return;
-    }
-
-    const reviewNote = note.trim();
-
-    if (!reviewNote) {
-      fail("Enter a verification or rejection note.");
-      return;
-    }
-
-    const nextStatus = review.status;
-    const details = createReviewDetails(nextStatus, reviewNote);
-
-    const updatedPayments = data.payments.map((item) =>
-      item.id === payment.id
-        ? { ...item, ...details }
-        : item
-    );
-
-    const success = save(
-      { ...data, payments: updatedPayments },
-      `${payment.id}: Pending → ${nextStatus}. ${reviewNote}`
-    );
-
-    if (success) {
-      setReview(null);
-      setNote("");
+    const payment = data.payments.find(p => p.id === review?.id);
+    if (!payment) return fail("Payment not found.");
+    if (apply(review.status === "Verified" ? "admin.verifyPayments" : "admin.rejectPayments",
+      current => reviewPayment(current, payment.id, review.status, note, actor),
+      "Payment " + review.status.toLowerCase(), "Payment", payment.id, payment.status, review.status, note.trim())) {
+      setReview(null); setNote("");
     }
   }
 
@@ -359,9 +145,7 @@ export default function AdminPortal() {
       </section>
 
       <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-        Local demo with fictional records. Admin changes currently stay
-        in this workspace; Student and Faculty data are not synchronized
-        yet. No real payment, authentication or server authorization is
+        Local demo with fictional records. Admin changes are shared with Student and Faculty pages in this browser. No real payment, authentication or server authorization is
         connected.
       </p>
 

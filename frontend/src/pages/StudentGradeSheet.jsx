@@ -1,46 +1,5 @@
 
-const sampleGradeRecords = [
-  {
-    code: "CSE115",
-    title: "Programming Language I",
-    credits: 3,
-    grade: "A",
-    point: 4.0,
-    semester: "Spring 2026",
-  },
-  {
-    code: "CSE173",
-    title: "Discrete Mathematics",
-    credits: 3,
-    grade: "A-",
-    point: 3.7,
-    semester: "Spring 2026",
-  },
-  {
-    code: "CSE225",
-    title: "Data Structures and Algorithms",
-    credits: 3,
-    grade: "B+",
-    point: 3.3,
-    semester: "Spring 2026",
-  },
-  {
-    code: "MAT120",
-    title: "Calculus and Analytical Geometry I",
-    credits: 3,
-    grade: "A",
-    point: 4.0,
-    semester: "Summer 2026",
-  },
-  {
-    code: "ENG103",
-    title: "Intermediate Composition",
-    credits: 3,
-    grade: "B+",
-    point: 3.3,
-    semester: "Summer 2026",
-  },
-];
+
 
 function calculateGPA(records) {
   const totalCredits = records.reduce(
@@ -48,7 +7,7 @@ function calculateGPA(records) {
     0
   );
 
-  if (totalCredits === 0) return "0.00";
+  if (totalCredits === 0 || records.some(r => !Number.isFinite(r.credits) || r.credits <= 0)) return "N/A";
 
   const qualityPoints = records.reduce(
     (sum, record) => sum + record.credits * record.point,
@@ -59,7 +18,7 @@ function calculateGPA(records) {
 }
 
 export default function StudentGradeSheet({ publishedRecords = [] }) {
-  const gradeRecords = [...sampleGradeRecords, ...publishedRecords];
+  const gradeRecords = publishedRecords;
   const semesterNames = [...new Set(gradeRecords.map(r => r.semester))];
   const completedCredits = gradeRecords.reduce(
     (sum, record) => sum + record.credits,
@@ -92,11 +51,11 @@ export default function StudentGradeSheet({ publishedRecords = [] }) {
             value: cgpa,
           },
           {
-            label: "Completed Credits",
+            label: "Graded Credits",
             value: completedCredits,
           },
           {
-            label: "Courses Completed",
+            label: "Courses Graded",
             value: gradeRecords.length,
           },
         ].map((stat) => (
@@ -115,6 +74,7 @@ export default function StudentGradeSheet({ publishedRecords = [] }) {
         ))}
       </section>
 
+      {!gradeRecords.length && <p className="rounded-xl bg-white p-5">No published grades yet.</p>}
       {semesterNames.map((semester) => {
         const records = gradeRecords.filter(
           (record) => record.semester === semester

@@ -1,0 +1,6 @@
+﻿
+# Local development backups
+/frontend-backup/
+/frontend/src/App.jsx.backup
+/frontend/src/App.jsx.before-faculty.bak
+/ntent .gitignore -Tail 5

@@ -1,36 +1,19 @@
-
-const courses = [
-  {
-    code: "CSE327",
-    name: "Software Engineering",
-    faculty: "Faculty TBA",
-    credits: 3,
-    status: "Enrolled",
-  },
-  {
-    code: "CSE331",
-    name: "Computer Organization and Architecture",
-    faculty: "Faculty TBA",
-    credits: 3,
-    status: "Enrolled",
-  },
-  {
-    code: "CSE273",
-    name: "Introduction to Theory of Computation",
-    faculty: "Faculty TBA",
-    credits: 3,
-    status: "Enrolled",
-  },
-];
-
-const stats = [
-  { label: "Enrolled Courses", value: "3", icon: "▤" },
-  { label: "Total Credits", value: "9", icon: "◈" },
-  { label: "Academic Status", value: "Active", icon: "✓" },
-  { label: "Current Semester", value: "Fall 2026", icon: "▦" },
-];
+import { usePortal } from "../context/usePortal.js";
+import { getEnrolledSections } from "../services/portalSelectors.js";
 
 export default function StudentDashboard() {
+  const { data, role, selectedStudentId } = usePortal();
+  const id = role === "Admin" ? selectedStudentId : "2026001";
+  const student = data.students.find(s => s.id === id);
+  const courses = getEnrolledSections(data, id).map(s => ({ ...s, name: s.title,
+    faculty: data.faculty.find(f => f.id === s.facultyId)?.name || "Faculty TBA",
+    status: s.active === false ? "Archived section" : "Enrolled" }));
+  const stats = [
+    { label: "Enrolled Courses", value: courses.length, icon: "▤" },
+    { label: "Known Credits", value: courses.reduce((n,s) => n + (Number(s.credits)||0),0), icon: "◈" },
+    { label: "Student ID", value: id, icon: "✓" },
+    { label: "Current Semester", value: "Fall 2026", icon: "▦" },
+  ];
   return (
     <div className="space-y-7">
       <section className="rounded-2xl bg-gradient-to-r from-slate-950 via-slate-900 to-cyan-900 p-7 text-white shadow-lg">
@@ -38,7 +21,7 @@ export default function StudentDashboard() {
           Student Dashboard
         </p>
         <h2 className="mt-2 text-3xl font-bold">
-          Welcome to Northstar!
+          Welcome, {student?.name || "Student"}!
         </h2>
         <p className="mt-2 text-sm text-slate-300">
           Manage your courses, registration, class schedule,
@@ -93,7 +76,7 @@ export default function StudentDashboard() {
             <tbody>
               {courses.map((course) => (
                 <tr
-                  key={course.code}
+                  key={course.id}
                   className="border-t border-slate-100"
                 >
                   <td className="px-6 py-4">
@@ -108,7 +91,7 @@ export default function StudentDashboard() {
                     {course.faculty}
                   </td>
                   <td className="px-6 py-4">
-                    {course.credits}
+                    {course.credits ?? "TBA"}
                   </td>
                   <td className="px-6 py-4">
                     <span className="rounded-full bg-green-100 px-3 py-1 text-xs font-medium text-green-700">
@@ -123,8 +106,7 @@ export default function StudentDashboard() {
       </section>
 
       <p className="text-xs text-slate-500">
-        Demo interface — course and enrollment data are
-        placeholders until backend integration.
+        Shared demo enrollment records; backend integration is pending.
       </p>
     </div>
   );

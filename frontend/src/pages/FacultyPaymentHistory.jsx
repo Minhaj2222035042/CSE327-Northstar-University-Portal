@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 // Fictional read-only payroll records. Replace with an authorized faculty API.
-const payments = [
+const demoPayments = [
   { id: 'SAL-202611', month: '2026-11', type: 'Salary', basic: 60000, allowance: 10000, deduction: 2500, date: '', method: 'Bank transfer', reference: '', status: 'Pending' },
   { id: 'HON-202610', month: '2026-10', type: 'Honorarium', basic: 8000, allowance: 0, deduction: 0, date: '2026-11-05', method: 'Bank transfer', reference: 'DEMO-HON-1001', status: 'Paid' },
   { id: 'SAL-202610', month: '2026-10', type: 'Salary', basic: 60000, allowance: 10000, deduction: 2500, date: '2026-10-29', method: 'Bank transfer', reference: 'DEMO-SAL-1001', status: 'Paid' },
@@ -13,7 +13,7 @@ const monthLabel = value => new Date(`${value}-01T12:00:00`).toLocaleDateString(
 const dateLabel = value => value ? new Date(`${value}T12:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Not paid yet';
 const panel = 'rounded-2xl border border-slate-200 bg-white p-5 shadow-sm';
 
-export default function FacultyPaymentHistory() {
+export default function FacultyPaymentHistory({ payments = demoPayments, facultyName = "Demo Faculty" }) {
   const [month, setMonth] = useState('All');
   const [status, setStatus] = useState('All');
   const filtered = payments.filter(p => (month === 'All' || p.month === month) && (status === 'All' || p.status === status));
@@ -21,7 +21,7 @@ export default function FacultyPaymentHistory() {
   const latest = [...paid].sort((a,b) => b.date.localeCompare(a.date))[0];
   return <div className="space-y-6">
     <section className="rounded-2xl bg-gradient-to-r from-slate-950 to-cyan-900 p-7 text-white">
-      <p className="text-sm text-cyan-300">FACULTY FINANCE · DEMO FACULTY</p>
+      <p className="text-sm text-cyan-300">FACULTY FINANCE · {facultyName.toUpperCase()}</p>
       <h2 className="mt-2 text-3xl font-bold">Payment History</h2>
       <p className="mt-3 text-sm text-slate-300">Review salary, honorarium and payment breakdowns.</p>
     </section>
