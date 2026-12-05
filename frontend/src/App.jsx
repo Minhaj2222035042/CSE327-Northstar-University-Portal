@@ -1,32 +1,37 @@
 import { useState } from "react";
+import { usePortal } from "./context/usePortal.js";
 
-import FacultyPortal from "./pages/FacultyPortal";
+
+import FacultyOverview from "./pages/FacultyOverview";
+import FacultyAcademic from "./pages/FacultyAcademic";
+import {
+  getStudentAttendance,
+  getStudentGrades,
+} from "./services/portalSelectors.js";
+import FacultyPaymentHistory from "./pages/FacultyPaymentHistory";
 import AdminPortal from "./pages/AdminPortal";
+import CentralActivityHistory from "./pages/CentralActivityHistory.jsx";
 
 import StudentDashboard from "./pages/StudentDashboard";
 import CourseCatalog from "./pages/CourseCatalog";
-import CourseRegistration from "./pages/CourseRegistration";
+import SharedRegistration from "./pages/SharedRegistration.jsx";
 import ClassSchedule from "./pages/ClassSchedule";
 import CourseAdvisor from "./pages/CourseAdvisor";
-import StudentBilling from "./pages/StudentBilling";
+import SharedBilling from "./pages/SharedBilling.jsx";
 import StudentAttendance from "./pages/StudentAttendance";
 import StudentGradeSheet from "./pages/StudentGradeSheet";
 
-import {
-  emptyRecords,
-  studentAttendance,
-  studentGrades,
-} from "./services/faculty";
+
 
 const studentMenu = [
-  { icon: "▦", label: "Dashboard" },
-  { icon: "▤", label: "Course Catalog" },
-  { icon: "✎", label: "Registration" },
-  { icon: "▦", label: "Class Schedule" },
-  { icon: "✓", label: "Attendance" },
-  { icon: "▤", label: "Grade Sheet" },
-  { icon: "✦", label: "Course Advisor" },
-  { icon: "▣", label: "Billing" },
+  { icon: "DB", label: "Dashboard" },
+  { icon: "CC", label: "Course Catalog" },
+  { icon: "RG", label: "Registration" },
+  { icon: "CS", label: "Class Schedule" },
+  { icon: "AT", label: "Attendance" },
+  { icon: "GS", label: "Grade Sheet" },
+  { icon: "CA", label: "Course Advisor" },
+  { icon: "BL", label: "Billing" },
 ];
 
 const facultyMenu = [
@@ -38,12 +43,23 @@ const facultyMenu = [
   "Payment History",
   "Change History",
 ].map((label) => ({
-  icon: "▤",
+  icon: "FC",
   label,
 }));
 
 const adminMenu = [
-  { icon: "▦", label: "Admin Workspace" },
+  { icon: "AD", label: "Admin Workspace" },
+  { icon: "AH", label: "Activity History" },
+
+  ...studentMenu.map((item) => ({
+    ...item,
+    label: `Student: ${item.label}`,
+  })),
+
+  ...facultyMenu.map((item) => ({
+    ...item,
+    label: `Faculty: ${item.label}`,
+  })),
 ];
 
 const menus = {
@@ -58,52 +74,22 @@ const initials = {
   Admin: "DA",
 };
 
-const storageKey = "northstar.faculty.v1";
+
 
 export default function App() {
-  const [role, setRole] = useState("Student");
+  const {
+    data,
+    role,
+    changeRole: changePortalRole,
+    selectedStudentId,
+    selectedFacultyId,
+    selectStudent,
+    selectFaculty,
+  } = usePortal();
   const [activePage, setActivePage] = useState("Dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [storageError, setStorageError] = useState("");
-
-  const [records, setRecords] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(storageKey));
-
-      if (
-        saved &&
-        saved.sessions &&
-        saved.grades &&
-        Array.isArray(saved.history)
-      ) {
-        return saved;
-      }
-
-      return emptyRecords();
-    } catch {
-      return emptyRecords();
-    }
-  });
-
-  function commit(next) {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-    } catch {
-      setStorageError(
-        "Browser storage is unavailable. Changes were not saved."
-      );
-
-      throw new Error(
-        "Could not save. Enable browser storage and try again."
-      );
-    }
-
-    setStorageError("");
-    setRecords(next);
-  }
-
   function changeRole(nextRole) {
-    setRole(nextRole);
+    changePortalRole(nextRole);
     setActivePage(
       nextRole === "Admin" ? "Admin Workspace" : "Dashboard"
     );
@@ -111,22 +97,68 @@ export default function App() {
   }
 
   function renderContent() {
-    if (role === "Admin") {
+    const isAdmin = role === "Admin";
+
+    if (isAdmin && activePage === "Activity History") {
+      return <CentralActivityHistory />;
+    }
+
+    if (isAdmin && activePage === "Admin Workspace") {
       return <AdminPortal />;
     }
 
-    if (role === "Faculty") {
-      return (
-        <FacultyPortal
-          key={activePage}
-          page={activePage}
-          records={records}
-          commit={commit}
-        />
-      );
+    const isFacultyPage =
+      role === "Faculty" ||
+      (isAdmin && activePage.startsWith("Faculty: "));
+
+    const page = isAdmin
+      ? activePage.replace(/^(Student|Faculty): /, "")
+      : activePage;
+
+    if (isFacultyPage) {
+      if (["Record Attendance", "Grade Entry", "Change History"].includes(page)) {
+        const facultyId = isAdmin ? selectedFacultyId : "F001";
+
+        return (
+          <FacultyAcademic
+            key={`${facultyId}:${page}`}
+            page={page}
+            facultyId={facultyId}
+          />
+        );
+      }
+      if (["Dashboard", "Assigned Sections", "Student Roster"].includes(page)) {
+        const facultyId = isAdmin ? selectedFacultyId : "F001";
+
+        return (
+          <FacultyOverview
+            key={`${facultyId}:${page}`}
+            page={page}
+            facultyId={facultyId}
+          />
+        );
+      }
+      if (page === "Payment History") {
+        const facultyId = isAdmin ? selectedFacultyId : "F001";
+
+        const selectedFaculty = data.faculty.find(
+          (item) => item.id === facultyId
+        );
+
+        return (
+          <FacultyPaymentHistory
+            key={facultyId}
+            facultyName={selectedFaculty?.name || "Faculty"}
+            payments={data.facultyPayments.filter(
+              (payment) => payment.facultyId === facultyId
+            )}
+          />
+        );
+      }
+      return <p>Unknown faculty page.</p>;
     }
 
-    switch (activePage) {
+    switch (page) {
       case "Dashboard":
         return <StudentDashboard />;
 
@@ -134,7 +166,7 @@ export default function App() {
         return <CourseCatalog />;
 
       case "Registration":
-        return <CourseRegistration />;
+        return <SharedRegistration key={isAdmin ? selectedStudentId : "2026001"} studentId={isAdmin ? selectedStudentId : "2026001"} />;
 
       case "Class Schedule":
         return <ClassSchedule />;
@@ -142,22 +174,22 @@ export default function App() {
       case "Attendance":
         return (
           <StudentAttendance
-            liveRecords={studentAttendance(records)}
+            liveRecords={getStudentAttendance(data, isAdmin ? selectedStudentId : "2026001")}
           />
         );
 
       case "Grade Sheet":
         return (
           <StudentGradeSheet
-            publishedRecords={studentGrades(records)}
+            publishedRecords={getStudentGrades(data, isAdmin ? selectedStudentId : "2026001")}
           />
         );
 
       case "Course Advisor":
-        return <CourseAdvisor />;
+        return <CourseAdvisor key={isAdmin ? selectedStudentId : "2026001"} />;
 
       case "Billing":
-        return <StudentBilling />;
+        return <SharedBilling studentId={isAdmin ? selectedStudentId : "2026001"} />;
 
       default:
         return <StudentDashboard />;
@@ -246,8 +278,7 @@ export default function App() {
               aria-controls="portal-sidebar"
               aria-expanded={sidebarOpen}
             >
-              ☰
-            </button>
+              {"\u2630"}</button>
 
             <div>
               <h2 className="text-xl font-bold">
@@ -288,16 +319,62 @@ export default function App() {
         </header>
 
         <main className="mx-auto max-w-7xl p-5 md:p-8">
-          {storageError && (
-            <p
-              role="alert"
-              className="mb-4 rounded-lg bg-red-50 p-4 text-red-800"
-            >
-              {storageError}
-            </p>
-          )}
 
-          {renderContent()}
+
+          {role === "Admin" && /^(Student|Faculty): /.test(activePage) && (
+  <section className="mb-6 rounded-2xl border border-cyan-200 bg-white p-5 shadow-sm">
+    <h3 className="font-bold text-slate-900">
+      Admin Access Control
+    </h3>
+
+    <p className="mt-1 text-sm text-slate-500">
+      Select a user context without changing your Admin identity.
+    </p>
+
+    {activePage.startsWith("Student: ") && (
+      <label className="mt-4 block text-sm font-semibold">
+        Select Student
+        <select
+          className="mt-2 block w-full rounded-xl border border-slate-300 p-3"
+          value={selectedStudentId}
+          onChange={(e) => selectStudent(e.target.value)}
+        >
+          {data.students.map((student) => (
+            <option key={student.id} value={student.id}>
+              {student.id} - {student.name}
+            </option>
+          ))}
+        </select>
+      </label>
+    )}
+
+    {activePage.startsWith("Faculty: ") && (
+      <label className="mt-4 block text-sm font-semibold">
+        Select Faculty
+        <select
+          className="mt-2 block w-full rounded-xl border border-slate-300 p-3"
+          value={selectedFacultyId}
+          onChange={(e) => selectFaculty(e.target.value)}
+        >
+          {data.faculty.map((faculty) => (
+            <option key={faculty.id} value={faculty.id}>
+              {faculty.id} - {faculty.name}
+            </option>
+          ))}
+        </select>
+      </label>
+    )}
+
+    <p className="mt-4 text-xs font-semibold text-cyan-700">
+      Acting Role: Admin | Actor ID: A001
+    </p>
+    <p className="mt-2 text-xs text-amber-700">
+      Actions use shared demo records and retain Admin identity.
+    </p>
+  </section>
+)}
+
+{renderContent()}
         </main>
       </div>
     </div>

@@ -1,5 +1,7 @@
 
 import { useState } from "react";
+import { usePortal } from "../context/usePortal.js";
+import { getStudentGrades, getEnrolledSections } from "../services/portalSelectors.js";
 
 const demoCourses = [
   {
@@ -32,12 +34,16 @@ const demoCourses = [
   },
 ];
 
-const demoCompletedCourses = ["CSE115", "CSE173", "CSE225"];
+
 
 export default function CourseAdvisor() {
-  const [completedCourses, setCompletedCourses] = useState(
-    demoCompletedCourses
-  );
+  const { data, role, selectedStudentId } = usePortal();
+  const id = role === "Admin" ? selectedStudentId : "2026001";
+  const enrolled = getEnrolledSections(data, id).map(s => s.code);
+  const [completedCourses, setCompletedCourses] = useState(() => getStudentGrades(data,id).filter(g => g.grade !== "F").map(g => g.code));
+  const candidates = data.courses.map(c => ({ ...c, ...demoCourses.find(d => d.code === c.code),
+    title: c.title, credits: c.credits, prerequisites: demoCourses.find(d => d.code === c.code)?.prerequisites || [],
+    knownRules: demoCourses.some(d => d.code === c.code), reason: demoCourses.find(d => d.code === c.code)?.reason || "Prerequisite rules not available." }));
 
   const [recommendations, setRecommendations] = useState(null);
 
@@ -51,7 +57,7 @@ export default function CourseAdvisor() {
   };
 
   const generateRecommendations = () => {
-    const results = demoCourses.map((course) => {
+    const results = candidates.map((course) => {
       const missingPrerequisites = course.prerequisites.filter(
         (code) => !completedCourses.includes(code)
       );
@@ -60,7 +66,7 @@ export default function CourseAdvisor() {
 
       return {
         ...course,
-        eligible: !alreadyCompleted && missingPrerequisites.length === 0,
+        eligible: course.knownRules && !enrolled.includes(course.code) && !alreadyCompleted && missingPrerequisites.length === 0,
         alreadyCompleted,
         missingPrerequisites,
       };
@@ -89,11 +95,11 @@ export default function CourseAdvisor() {
           Completed Courses
         </h3>
         <p className="mt-1 text-sm text-slate-500">
-          Select the courses completed by the demo student.
+          Student {id}: adjust hypothetical completed courses for planning only.
         </p>
 
         <div className="mt-5 flex flex-wrap gap-3">
-          {["CSE115", "CSE173", "CSE225"].map((code) => (
+          {[...new Set([...candidates.flatMap(c => c.prerequisites), ...completedCourses])].map((code) => (
             <label
               key={code}
               className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-sm"
@@ -184,7 +190,7 @@ export default function CourseAdvisor() {
                       ? "Already Completed"
                       : course.eligible
                         ? "Eligible"
-                        : "Prerequisites Missing"}
+                        : "Not eligible / review needed"}
                   </span>
                 </div>
 
@@ -206,7 +212,7 @@ export default function CourseAdvisor() {
                       ? "This course is already marked as completed."
                       : course.eligible
                         ? "All listed prerequisites are satisfied. This course is eligible under the demo prerequisite rules."
-                        : `Missing prerequisite(s): ${course.missingPrerequisites.join(", ")}.`}
+                        : !course.knownRules ? "Prerequisite rules unavailable." : enrolled.includes(course.code) ? "Already enrolled." : `Missing prerequisite(s): ${course.missingPrerequisites.join(", ")}.`}
                   </p>
                 </div>
               </article>

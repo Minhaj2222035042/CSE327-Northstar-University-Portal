@@ -1,52 +1,18 @@
+import { usePortal } from "../context/usePortal.js";
 
 import { useState } from "react";
 
-const sampleCourses = [
-  {
-    code: "CSE115",
-    title: "Programming Language I",
-    credits: 3,
-    prerequisite: "None",
-    department: "CSE",
-  },
-  {
-    code: "CSE173",
-    title: "Discrete Mathematics",
-    credits: 3,
-    prerequisite: "None",
-    department: "CSE",
-  },
-  {
-    code: "CSE225",
-    title: "Data Structures and Algorithms",
-    credits: 3,
-    prerequisite: "CSE115",
-    department: "CSE",
-  },
-  {
-    code: "CSE273",
-    title: "Introduction to Theory of Computation",
-    credits: 3,
-    prerequisite: "CSE173",
-    department: "CSE",
-  },
-  {
-    code: "CSE327",
-    title: "Software Engineering",
-    credits: 3,
-    prerequisite: "CSE225",
-    department: "CSE",
-  },
-  {
-    code: "CSE331",
-    title: "Computer Organization and Architecture",
-    credits: 3,
-    prerequisite: "CSE225",
-    department: "CSE",
-  },
-];
+
 
 export default function CourseCatalog() {
+  const { data } = usePortal();
+
+  const sampleCourses = data.courses.map(course => ({
+    ...course,
+    credits: course.credits ?? "TBA",
+    department: course.department || "TBA",
+    prerequisite: course.prerequisite || "TBA",
+  }));
   const [search, setSearch] = useState("");
 
   const filteredCourses = sampleCourses.filter((course) =>
@@ -136,7 +102,7 @@ export default function CourseCatalog() {
       )}
 
       <p className="text-xs text-slate-500">
-        Demo catalog: course details and prerequisite rules
+        Shared course catalog: incomplete course details
         are illustrative and must be verified before
         integration with the university database.
       </p>

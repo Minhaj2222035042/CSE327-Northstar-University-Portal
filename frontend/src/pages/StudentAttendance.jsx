@@ -1,30 +1,8 @@
 
-const sampleAttendanceRecords = [
-  {
-    code: "CSE327",
-    title: "Software Engineering",
-    section: "1",
-    total: 24,
-    present: 22,
-  },
-  {
-    code: "CSE331",
-    title: "Computer Organization and Architecture",
-    section: "2",
-    total: 26,
-    present: 23,
-  },
-  {
-    code: "CSE273",
-    title: "Introduction to Theory of Computation",
-    section: "1",
-    total: 25,
-    present: 20,
-  },
-];
+
 
 export default function StudentAttendance({ liveRecords = [] }) {
-  const attendanceRecords = [...sampleAttendanceRecords.filter(s => !liveRecords.some(r => r.code === s.code)), ...liveRecords];
+  const attendanceRecords = liveRecords;
   const totalClasses = attendanceRecords.reduce(
     (sum, course) => sum + course.total,
     0
@@ -35,7 +13,8 @@ export default function StudentAttendance({ liveRecords = [] }) {
     0
   );
 
-  const totalAbsent = totalClasses - totalPresent;
+  const totalLate = attendanceRecords.reduce((sum,c) => sum + (c.late || 0), 0);
+  const totalAbsent = totalClasses - totalPresent - totalLate;
 
   const overallPercentage =
     totalClasses > 0
@@ -70,13 +49,14 @@ export default function StudentAttendance({ liveRecords = [] }) {
             value: totalClasses,
           },
           {
-            label: "Classes Attended",
+            label: "Present",
             value: totalPresent,
           },
           {
-            label: "Classes Missed",
+            label: "Absent",
             value: totalAbsent,
           },
+          { label: "Late", value: totalLate },
         ].map((stat) => (
           <div
             key={stat.label}
@@ -99,7 +79,7 @@ export default function StudentAttendance({ liveRecords = [] }) {
         </h3>
 
         <p className="mt-1 text-sm text-slate-500">
-          Fall 2026 · CSE327/CSE331 reflect saved faculty demo sessions; CSE273 is a static sample.
+          Fall 2026 · Shared recorded sessions. Late is counted separately.
         </p>
 
         <div className="mt-6 grid gap-5 md:grid-cols-2">
@@ -109,7 +89,7 @@ export default function StudentAttendance({ liveRecords = [] }) {
                 ? (course.present / course.total) * 100
                 : 0;
 
-            const absent = course.total - course.present;
+            const absent = course.total - course.present - (course.late || 0);
 
             const barColor =
               percentage >= 90
@@ -134,7 +114,7 @@ export default function StudentAttendance({ liveRecords = [] }) {
                     </h4>
 
                     <p className="mt-1 text-xs text-slate-500">
-                      Section {course.section}
+                      Section {course.section} · Late: {course.late || 0}
                     </p>
                   </div>
 
@@ -191,7 +171,7 @@ export default function StudentAttendance({ liveRecords = [] }) {
 
         <p className="mt-2 text-sm text-cyan-800">
           Attendance percentage is calculated as:
-          (Classes Attended / Total Classes) × 100.
+          (Present / Total Classes) × 100.
           All records shown here are demonstration data.
           Actual attendance will be retrieved from the
           university database after backend integration.
