@@ -1,4 +1,4 @@
-﻿import { PortalContext } from "./portalContext.js";
+import { PortalContext } from "./portalContext.js";
 
 import { useState, useRef } from "react";
 
@@ -161,5 +161,3 @@ export function PortalProvider({ children }) {
     </PortalContext.Provider>
   );
 }
-
-

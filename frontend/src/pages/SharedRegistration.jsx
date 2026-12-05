@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { usePortal } from "../context/usePortal.js";
 
 import {
@@ -141,4 +141,3 @@ export default function SharedRegistration({ studentId }) {
     </div>
   );
 }
-

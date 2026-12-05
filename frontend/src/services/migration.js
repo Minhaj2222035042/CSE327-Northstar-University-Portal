@@ -1,4 +1,4 @@
-﻿import { initialAdminData, initialFacultyPayments } from "./seedData.js";
+import { initialAdminData, initialFacultyPayments } from "./seedData.js";
 
 import { createEmptyStore } from "./portalStore.js";
 import { faculty, sections, emptyRecords } from "./faculty.js";
@@ -155,5 +155,3 @@ export function migrateLegacyData(
   data.facultyPayments = initialFacultyPayments.map(payment => ({ ...payment, facultyId: "F001" }));
   return data;
 }
-
-

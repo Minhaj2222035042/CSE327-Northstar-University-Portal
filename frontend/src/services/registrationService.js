@@ -1,4 +1,4 @@
-﻿export function registerCourse(data, studentId, sectionId) {
+export function registerCourse(data, studentId, sectionId) {
   const student = data.students.find(s => s.id === studentId);
   const section = data.sections.find(s => s.id === sectionId);
 
@@ -79,4 +79,3 @@ export function dropCourse(data, studentId, sectionId) {
     ),
   };
 }
-

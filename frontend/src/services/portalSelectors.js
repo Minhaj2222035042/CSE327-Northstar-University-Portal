@@ -1,4 +1,4 @@
-﻿import { gradePoints } from "./faculty.js";
+import { gradePoints } from "./faculty.js";
 
 export function getFacultyProfile(data, facultyId) {
   return data.faculty.find(f => f.id === facultyId);
@@ -72,4 +72,3 @@ export function getStudentGrades(data, studentId) {
       }];
     });
 }
-
