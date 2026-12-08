@@ -1,222 +1,288 @@
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-const availableSections = [
-  {
-    id: 1,
-    code: "CSE327",
-    title: "Software Engineering",
-    section: "1",
-    faculty: "Faculty TBA",
-    schedule: "Sun & Tue, 10:00 AM - 11:30 AM",
-    seats: 12,
-    credits: 3,
-  },
-  {
-    id: 2,
-    code: "CSE331",
-    title: "Computer Organization and Architecture",
-    section: "2",
-    faculty: "Faculty TBA",
-    schedule: "Mon & Wed, 11:30 AM - 1:00 PM",
-    seats: 8,
-    credits: 3,
-  },
-  {
-    id: 3,
-    code: "CSE273",
-    title: "Introduction to Theory of Computation",
-    section: "1",
-    faculty: "Faculty TBA",
-    schedule: "Sun & Tue, 1:00 PM - 2:30 PM",
-    seats: 15,
-    credits: 3,
-  },
-  {
-    id: 4,
-    code: "CSE225",
-    title: "Data Structures and Algorithms",
-    section: "3",
-    faculty: "Faculty TBA",
-    schedule: "Mon & Wed, 2:30 PM - 4:00 PM",
-    seats: 0,
-    credits: 3,
-  },
-];
+const API_URL =
+  import.meta.env.VITE_API_BASE_URL || "http://localhost:4000";
+
+// Temporary demo student ID
+const STUDENT_ID = "2026004";
 
 export default function CourseRegistration() {
+  const [sections, setSections] = useState([]);
   const [selectedSections, setSelectedSections] = useState([]);
   const [search, setSearch] = useState("");
 
-  const toggleSection = (sectionId) => {
-    setSelectedSections((current) =>
-      current.includes(sectionId)
-        ? current.filter((id) => id !== sectionId)
-        : [...current, sectionId]
-    );
-  };
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
-  const filteredSections = availableSections.filter((course) =>
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  // Load sections from MySQL
+  async function loadSections() {
+    try {
+      setLoading(true);
+      setError("");
+
+      const response = await fetch(`${API_URL}/api/sections`);
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Unable to load courses.");
+      }
+
+      const formattedSections = result.sections.map((course) => ({
+        id: course.section_id,
+        code: course.course_code,
+        title: course.course_title,
+        section: course.section_number,
+        faculty: course.faculty_name,
+        schedule: course.schedule_text,
+        room: course.room,
+        seats: Number(course.available_seats),
+        credits: Number(course.credits),
+      }));
+
+      setSections(formattedSections);
+
+    } catch (err) {
+      setError(err.message);
+
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadSections();
+  }, []);
+
+  // Select or remove a course
+  function toggleSection(sectionId) {
+    setSelectedSections((current) => {
+      if (current.includes(sectionId)) {
+        return current.filter((id) => id !== sectionId);
+      }
+
+      return [...current, sectionId];
+    });
+
+    setError("");
+    setSuccess("");
+  }
+
+  // Submit registration to backend
+  async function handleRegistration() {
+    if (selectedSections.length === 0) {
+      setError("Please select at least one course.");
+      return;
+    }
+
+    try {
+      setSaving(true);
+      setError("");
+      setSuccess("");
+
+      const response = await fetch(
+        `${API_URL}/api/registrations`,
+        {
+          method: "POST",
+
+          headers: {
+            "Content-Type": "application/json",
+          },
+
+          body: JSON.stringify({
+            studentId: STUDENT_ID,
+            sectionIds: selectedSections,
+          }),
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Registration failed.");
+      }
+
+      setSuccess(result.message);
+      setSelectedSections([]);
+
+      await loadSections();
+
+    } catch (err) {
+      setError(err.message);
+
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // Search courses
+  const filteredSections = sections.filter((course) =>
     `${course.code} ${course.title}`
       .toLowerCase()
       .includes(search.toLowerCase())
   );
 
-  const selectedCredits = availableSections
+  // Calculate selected credits
+  const selectedCredits = sections
     .filter((course) => selectedSections.includes(course.id))
     .reduce((total, course) => total + course.credits, 0);
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-2xl bg-gradient-to-r from-slate-950 to-cyan-900 p-7 text-white">
-        <p className="text-sm text-cyan-300">
-          Student Enrollment
-        </p>
-        <h2 className="mt-2 text-3xl font-bold">
+    <div className="p-6 space-y-6">
+
+      <div>
+        <h1 className="text-2xl font-bold">
           Course Registration
-        </h2>
-        <p className="mt-2 text-sm text-slate-300">
-          Browse sections and prepare your course selection.
+        </h1>
+
+        <p className="text-gray-500 mt-1">
+          Select your courses and register.
         </p>
-      </section>
 
-      <section className="grid gap-5 sm:grid-cols-3">
-        {[
-          {
-            label: "Available Sections",
-            value: availableSections.length,
-          },
-          {
-            label: "Selected Sections",
-            value: selectedSections.length,
-          },
-          {
-            label: "Selected Credits",
-            value: selectedCredits,
-          },
-        ].map((stat) => (
-          <div
-            key={stat.label}
-            className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-          >
-            <p className="text-sm text-slate-500">
-              {stat.label}
-            </p>
-            <p className="mt-2 text-3xl font-bold text-slate-900">
-              {stat.value}
-            </p>
-          </div>
-        ))}
-      </section>
+        <p className="text-sm mt-2">
+          Student ID: {STUDENT_ID}
+        </p>
+      </div>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <label
-          htmlFor="registration-search"
-          className="mb-2 block text-sm font-semibold"
-        >
-          Search Available Sections
-        </label>
-        <input
-          id="registration-search"
-          type="search"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search by course code or name..."
-          className="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100"
-        />
-      </section>
+      {/* Registration Summary */}
+      <div className="grid grid-cols-2 gap-4">
 
-      <section className="space-y-4">
-        {filteredSections.map((course) => {
-          const isSelected = selectedSections.includes(course.id);
-          const isFull = course.seats === 0;
+        <div className="border rounded-xl p-4">
+          <p className="text-gray-500">
+            Selected Sections
+          </p>
 
-          return (
-            <article
-              key={course.id}
-              className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
-            >
-              <div className="flex flex-col justify-between gap-5 md:flex-row md:items-center">
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="rounded-lg bg-cyan-100 px-3 py-1 text-sm font-bold text-cyan-800">
-                      {course.code}
-                    </span>
-                    <span className="text-xs text-slate-500">
-                      Section {course.section}
-                    </span>
-                  </div>
+          <h2 className="text-2xl font-bold">
+            {selectedSections.length}
+          </h2>
+        </div>
 
-                  <h3 className="text-lg font-bold text-slate-900">
-                    {course.title}
-                  </h3>
+        <div className="border rounded-xl p-4">
+          <p className="text-gray-500">
+            Selected Credits
+          </p>
 
-                  <div className="space-y-1 text-sm text-slate-500">
-                    <p>Faculty: {course.faculty}</p>
-                    <p>Schedule: {course.schedule}</p>
-                    <p>Credits: {course.credits}</p>
-                  </div>
-                </div>
+          <h2 className="text-2xl font-bold">
+            {selectedCredits}
+          </h2>
+        </div>
 
-                <div className="flex flex-col items-start gap-3 md:items-end">
-                  <span
-                    className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                      isFull
-                        ? "bg-red-100 text-red-700"
-                        : "bg-green-100 text-green-700"
-                    }`}
-                  >
-                    {isFull
-                      ? "Section Full"
-                      : `${course.seats} Seats Available`}
-                  </span>
+      </div>
 
-                  <button
-                    type="button"
-                    disabled={isFull}
-                    onClick={() => toggleSection(course.id)}
-                    className={`rounded-xl px-5 py-2.5 text-sm font-semibold transition ${
-                      isFull
-                        ? "cursor-not-allowed bg-slate-200 text-slate-400"
-                        : isSelected
-                          ? "bg-red-100 text-red-700 hover:bg-red-200"
-                          : "bg-cyan-500 text-slate-950 hover:bg-cyan-400"
-                    }`}
-                  >
-                    {isFull
-                      ? "Unavailable"
-                      : isSelected
-                        ? "Remove Selection"
-                        : "Select Section"}
-                  </button>
-                </div>
-              </div>
-            </article>
-          );
-        })}
-      </section>
+      {/* Search */}
+      <input
+        type="text"
+        placeholder="Search course code or title..."
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        className="w-full border rounded-lg p-3"
+      />
 
-      {filteredSections.length === 0 && (
-        <div className="rounded-2xl bg-white p-8 text-center text-slate-500">
-          No matching sections found.
+      {/* Messages */}
+      {loading && (
+        <p>Loading courses from database...</p>
+      )}
+
+      {error && (
+        <div className="bg-red-100 text-red-700 p-3 rounded-lg">
+          {error}
         </div>
       )}
 
-      <section className="rounded-2xl border border-cyan-200 bg-cyan-50 p-6">
-        <h3 className="text-lg font-bold text-slate-900">
-          Registration Summary
-        </h3>
-        <p className="mt-2 text-sm text-slate-600">
-          {selectedSections.length} section(s) selected,
-          totaling {selectedCredits} credits.
-        </p>
-        <p className="mt-3 text-xs text-slate-500">
-          Demo only: selections are not saved or submitted.
-          Actual enrollment will require backend validation
-          of prerequisites, capacity, duplicates, and
-          timetable conflicts.
-        </p>
-      </section>
+      {success && (
+        <div className="bg-green-100 text-green-700 p-3 rounded-lg">
+          {success}
+        </div>
+      )}
+
+      {/* Course List */}
+      {!loading && filteredSections.length === 0 && (
+        <p>No courses found.</p>
+      )}
+
+      <div className="grid gap-4">
+
+        {filteredSections.map((course) => {
+          const isSelected = selectedSections.includes(course.id);
+
+          return (
+            <div
+              key={course.id}
+              className="border rounded-xl p-5 space-y-3"
+            >
+
+              <div className="flex justify-between gap-3">
+
+                <div>
+                  <h2 className="font-bold text-lg">
+                    {course.code} - {course.title}
+                  </h2>
+
+                  <p className="text-gray-500">
+                    Section {course.section}
+                  </p>
+                </div>
+
+                <p className="font-semibold">
+                  {course.credits} Credits
+                </p>
+
+              </div>
+
+              <p>Faculty: {course.faculty}</p>
+
+              <p>Schedule: {course.schedule}</p>
+
+              <p>Room: {course.room}</p>
+
+              <p>
+                Available Seats: {course.seats}
+              </p>
+
+              <button
+                type="button"
+                disabled={course.seats <= 0 || saving}
+                onClick={() => toggleSection(course.id)}
+                className={`px-4 py-2 rounded-lg text-white ${
+                  isSelected
+                    ? "bg-red-600"
+                    : course.seats > 0
+                    ? "bg-blue-600"
+                    : "bg-gray-400"
+                }`}
+              >
+                {isSelected
+                  ? "Remove Selection"
+                  : course.seats > 0
+                  ? "Select Section"
+                  : "Section Full"}
+              </button>
+
+            </div>
+          );
+        })}
+
+      </div>
+
+      {/* Submit Registration */}
+      <button
+        type="button"
+        onClick={handleRegistration}
+        disabled={
+          saving ||
+          loading ||
+          selectedSections.length === 0
+        }
+        className="bg-green-600 text-white px-6 py-3 rounded-lg disabled:bg-gray-400"
+      >
+        {saving
+          ? "Registering..."
+          : "Register Selected Courses"}
+      </button>
+
     </div>
   );
 }

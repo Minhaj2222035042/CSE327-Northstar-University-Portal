@@ -4,3 +4,18 @@
 /frontend/src/App.jsx.backup
 /frontend/src/App.jsx.before-faculty.bak
 /ntent .gitignore -Tail 5
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Node dependencies
+node_modules/
+**/node_modules/
+
+# Build files
+dist/
+**/dist/
+
+# Log files
+*.log
