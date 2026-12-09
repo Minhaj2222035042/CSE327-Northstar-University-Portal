@@ -37,8 +37,8 @@ const demoCourses = [
 
 
 export default function CourseAdvisor() {
-  const { data, role, selectedStudentId } = usePortal();
-  const id = role === "Admin" ? selectedStudentId : "2026001";
+  const { data, role, actor, selectedStudentId } = usePortal();
+  const id = role === "Admin" ? selectedStudentId : actor.id;
   const enrolled = getEnrolledSections(data, id).map(s => s.code);
   const [completedCourses, setCompletedCourses] = useState(() => getStudentGrades(data,id).filter(g => g.grade !== "F").map(g => g.code));
   const candidates = data.courses.map(c => ({ ...c, ...demoCourses.find(d => d.code === c.code),

@@ -1,3 +1,4 @@
+import { useAuth } from "../hooks/useAuth.js";
 import { PortalContext } from "./portalContext.js";
 
 import { useState, useRef } from "react";
@@ -23,23 +24,7 @@ import {
 
 
 
-const demoActors = {
-  Student: {
-    id: "2026001",
-    name: "Demo Student",
-    role: ROLES.STUDENT,
-  },
-  Faculty: {
-    id: "F001",
-    name: "Demo Faculty",
-    role: ROLES.FACULTY,
-  },
-  Admin: {
-    id: "A001",
-    name: "Demo Admin",
-    role: ROLES.ADMIN,
-  },
-};
+
 
 export function PortalProvider({ children }) {
   const [data, setData] = useState(() => {
@@ -52,29 +37,36 @@ export function PortalProvider({ children }) {
 
   const dataRef = useRef(data);
 
-  const [role, setRole] = useState(ROLES.STUDENT);
+  const { user } = useAuth();
+  const role = user?.role ?? null;
 
-  const [selectedStudentId, setSelectedStudentId] =
-    useState("2026001");
+  const [adminStudentId, setSelectedStudentId] =
+    useState(() => data.students[0]?.id ?? "");
 
-  const [selectedFacultyId, setSelectedFacultyId] =
-    useState("F001");
+  const [adminFacultyId, setSelectedFacultyId] =
+    useState(() => data.faculty[0]?.id ?? "");
 
-  const actor = demoActors[role];
+  const actor = user;
+
+  const selectedStudentId =
+    role === ROLES.STUDENT
+      ? actor?.id
+      : role === ROLES.ADMIN
+        ? adminStudentId
+        : null;
+
+  const selectedFacultyId =
+    role === ROLES.FACULTY
+      ? actor?.id
+      : role === ROLES.ADMIN
+        ? adminFacultyId
+        : null;
 
   function can(permission) {
-    return hasPermission(role, permission);
+    return Boolean(actor) && hasPermission(role, permission);
   }
 
-  function changeRole(nextRole) {
-    if (!Object.values(ROLES).includes(nextRole)) {
-      throw new Error("Invalid portal role.");
-    }
 
-    setRole(nextRole);
-    setSelectedStudentId("2026001");
-    setSelectedFacultyId("F001");
-  }
 
   function selectStudent(studentId) {
     if (!can("admin.selectStudent")) {
@@ -147,7 +139,7 @@ export function PortalProvider({ children }) {
     role,
     actor,
     can,
-    changeRole,
+
     selectedStudentId,
     selectedFacultyId,
     selectStudent,

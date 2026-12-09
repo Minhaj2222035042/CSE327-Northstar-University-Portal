@@ -1,3 +1,5 @@
+import { useAuth } from "./hooks/useAuth.js";
+import { login, logout } from "./services/authService.js";
 import { useState } from "react";
 import { usePortal } from "./context/usePortal.js";
 
@@ -21,6 +23,7 @@ import SharedBilling from "./pages/SharedBilling.jsx";
 import StudentAttendance from "./pages/StudentAttendance";
 import StudentGradeSheet from "./pages/StudentGradeSheet";
 
+import LoginPage from "./pages/LoginPage.jsx";
 
 
 const studentMenu = [
@@ -68,33 +71,77 @@ const menus = {
   Admin: adminMenu,
 };
 
-const initials = {
-  Student: "DS",
-  Faculty: "DF",
-  Admin: "DA",
-};
-
 
 
 export default function App() {
   const {
+    user,
+    authLoading,
+    isAuthenticated,
+    setAuthenticatedUser,
+  } = useAuth();
+
+  async function handleLogin(credentials) {
+    const response = await login(credentials);
+    setAuthenticatedUser(response?.user);
+  }
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+        <div className="text-center" role="status">
+          <h1 className="text-xl font-bold text-slate-900">
+            NORTHSTAR
+          </h1>
+          <p className="mt-2 text-slate-500">
+            Checking your session...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <LoginPage onLogin={handleLogin} />;
+  }
+
+  return <PortalApp key={`${user.role}:${user.id}`} />;
+}
+
+
+
+export function PortalApp() {
+  const { clearAuthenticatedUser } = useAuth();
+  const [logoutPending, setLogoutPending] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
+
+  async function handleLogout() {
+    if (logoutPending) return;
+
+    setLogoutPending(true);
+    setLogoutError("");
+
+    try {
+      await logout();
+      clearAuthenticatedUser();
+    } catch {
+      setLogoutError("Logout failed. Please try again.");
+    } finally {
+      setLogoutPending(false);
+    }
+  }
+  const {
     data,
     role,
-    changeRole: changePortalRole,
+    actor,
     selectedStudentId,
     selectedFacultyId,
     selectStudent,
     selectFaculty,
   } = usePortal();
-  const [activePage, setActivePage] = useState("Dashboard");
+  const [activePage, setActivePage] = useState(() => role === "Admin" ? "Admin Workspace" : "Dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  function changeRole(nextRole) {
-    changePortalRole(nextRole);
-    setActivePage(
-      nextRole === "Admin" ? "Admin Workspace" : "Dashboard"
-    );
-    setSidebarOpen(false);
-  }
+
 
   function renderContent() {
     const isAdmin = role === "Admin";
@@ -117,7 +164,7 @@ export default function App() {
 
     if (isFacultyPage) {
       if (["Record Attendance", "Grade Entry", "Change History"].includes(page)) {
-        const facultyId = isAdmin ? selectedFacultyId : "F001";
+        const facultyId = selectedFacultyId;
 
         return (
           <FacultyAcademic
@@ -128,7 +175,7 @@ export default function App() {
         );
       }
       if (["Dashboard", "Assigned Sections", "Student Roster"].includes(page)) {
-        const facultyId = isAdmin ? selectedFacultyId : "F001";
+        const facultyId = selectedFacultyId;
 
         return (
           <FacultyOverview
@@ -139,7 +186,7 @@ export default function App() {
         );
       }
       if (page === "Payment History") {
-        const facultyId = isAdmin ? selectedFacultyId : "F001";
+        const facultyId = selectedFacultyId;
 
         const selectedFaculty = data.faculty.find(
           (item) => item.id === facultyId
@@ -166,7 +213,7 @@ export default function App() {
         return <CourseCatalog />;
 
       case "Registration":
-        return <SharedRegistration key={isAdmin ? selectedStudentId : "2026001"} studentId={isAdmin ? selectedStudentId : "2026001"} />;
+        return <SharedRegistration key={selectedStudentId} studentId={selectedStudentId} />;
 
       case "Class Schedule":
         return <ClassSchedule />;
@@ -174,22 +221,22 @@ export default function App() {
       case "Attendance":
         return (
           <StudentAttendance
-            liveRecords={getStudentAttendance(data, isAdmin ? selectedStudentId : "2026001")}
+            liveRecords={getStudentAttendance(data, selectedStudentId)}
           />
         );
 
       case "Grade Sheet":
         return (
           <StudentGradeSheet
-            publishedRecords={getStudentGrades(data, isAdmin ? selectedStudentId : "2026001")}
+            publishedRecords={getStudentGrades(data, selectedStudentId)}
           />
         );
 
       case "Course Advisor":
-        return <CourseAdvisor key={isAdmin ? selectedStudentId : "2026001"} />;
+        return <CourseAdvisor key={selectedStudentId} />;
 
       case "Billing":
-        return <SharedBilling studentId={isAdmin ? selectedStudentId : "2026001"} />;
+        return <SharedBilling studentId={selectedStudentId} />;
 
       default:
         return <StudentDashboard />;
@@ -292,28 +339,37 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-3">
-            <label className="text-xs text-slate-500">
-              Demo role
-              <select
-                aria-label="Demo role"
-                className="ml-2 rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-800"
-                value={role}
-                onChange={(event) =>
-                  changeRole(event.target.value)
-                }
-              >
-                <option value="Student">Student</option>
-                <option value="Faculty">Faculty</option>
-                <option value="Admin">Admin</option>
-              </select>
-            </label>
+  <div className="text-right">
+    <p className="text-sm font-semibold">
+      {actor.name || actor.id}
+    </p>
+    <p className="text-xs text-slate-500">
+      {actor.role}
+    </p>
+  </div>
+
+  <button
+    type="button"
+    onClick={handleLogout}
+    disabled={logoutPending}
+    className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+  >
+    {logoutPending ? "Signing out..." : "Logout"}
+  </button>
+
+  {logoutError && (
+    <p role="alert" className="text-xs text-red-600">
+      {logoutError}
+    </p>
+  )}
+
 
             <span className="hidden text-sm text-slate-600 sm:block">
-              Demo {role}
+              {actor.name || actor.id}
             </span>
 
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-cyan-100 font-bold text-cyan-700">
-              {initials[role]}
+              {(actor.name || actor.id).trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase()}
             </div>
           </div>
         </header>
@@ -366,7 +422,7 @@ export default function App() {
     )}
 
     <p className="mt-4 text-xs font-semibold text-cyan-700">
-      Acting Role: Admin | Actor ID: A001
+      Acting Role: {actor.role} | Actor ID: {actor.id}
     </p>
     <p className="mt-2 text-xs text-amber-700">
       Actions use shared demo records and retain Admin identity.
