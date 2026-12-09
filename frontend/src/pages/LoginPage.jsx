@@ -5,6 +5,7 @@ import "./LoginPage.css";
 export default function LoginPage({ onLogin }) {
   const [userId, setUserId] = useState("");
   const [password, setPassword] = useState("");
+  const [role, setRole] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -19,17 +20,12 @@ export default function LoginPage({ onLogin }) {
       return;
     }
 
-    if (!onLogin) {
-      setError("Authentication is not connected yet.");
-      return;
-    }
-
     setLoading(true);
 
     try {
-      await onLogin({ userId: userId.trim(), password });
-    } catch {
-      setError("Unable to sign in. Please check your credentials or connection.");
+      await onLogin({ userId: userId.trim(), password, role: role || undefined });
+    } catch (failure) {
+      setError(failure.message || "Unable to sign in. Try again.");
     } finally {
       setLoading(false);
     }
@@ -80,6 +76,14 @@ export default function LoginPage({ onLogin }) {
               {showPassword ? "Hide" : "Show"}
             </button>
           </div>
+
+          <label htmlFor="role">Role</label>
+          <select id="role" className="ns-login-role" value={role} onChange={e => setRole(e.target.value)}>
+            <option value="">Use account role</option>
+            <option>Student</option>
+            <option>Faculty</option>
+            <option>Admin</option>
+          </select>
 
           {error && (
             <p className="ns-login-error" role="alert">

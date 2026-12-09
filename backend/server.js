@@ -1,167 +1,90 @@
-
 const express = require("express");
 const cors = require("cors");
-require("dotenv").config();
-
+const { randomUUID } = require("node:crypto");
 const db = require("./config/db");
+const { port, frontendOrigin } = require("./config/env");
+const authRoutes = require("./authRoutes");
 
 const app = express();
+const connectionErrors = new Set([
+  "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH", "ENOTFOUND", "EAI_AGAIN",
+  "PROTOCOL_CONNECTION_LOST", "ER_ACCESS_DENIED_ERROR", "ER_BAD_DB_ERROR", "ER_CON_COUNT_ERROR",
+]);
+const schemaErrors = new Set(["ER_NO_SUCH_TABLE", "ER_BAD_FIELD_ERROR"]);
 
-app.use(cors());
+function logFailure(req, error, status) {
+  const reference = randomUUID();
+  console.error("Northstar request failed", {
+    reference,
+    method: req.method,
+    route: req.route?.path || "unmatched",
+    status,
+    code: error.code,
+    sqlState: error.sqlState,
+    stack: error.stack?.split("\n").slice(1, 8).join("\n"),
+  });
+  return reference;
+}
+
+app.use(cors({ origin: frontendOrigin, credentials: true }));
 app.use(express.json());
+app.use("/api", (req, res, next) => {
+  if (!["GET", "HEAD", "OPTIONS"].includes(req.method) &&
+      req.get("origin") && req.get("origin") !== frontendOrigin) {
+    return res.status(403).json({ success: false, message: "Request origin is not allowed." });
+  }
+  next();
+});
 
-// 1. Test backend and MySQL connection
+app.get("/", (req, res) => {
+  res.json({ success: true, message: "Northstar University Portal backend is running." });
+});
+
 app.get("/api/health", async (req, res) => {
   try {
-    const [rows] = await db.query(
-      "SELECT DATABASE() AS database_name"
-    );
-
-    res.json({
-      success: true,
-      message: "MySQL connected successfully!",
-      database: rows[0].database_name,
-    });
+    const [[row]] = await db.query("SELECT DATABASE() AS database_name");
+    res.json({ success: true, message: "MySQL connected successfully.", database: row.database_name });
   } catch (error) {
-    res.status(500).json({
+    const reference = logFailure(req, error, 503);
+    res.status(503).json({
       success: false,
-      message: error.message,
+      message: "MySQL connection failed.",
+      code: error.code,
+      reference,
     });
   }
 });
 
-// 2. Get all available course sections
-app.get("/api/sections", async (req, res) => {
-  try {
-    const [rows] = await db.query(`
-      SELECT
-        v.*,
-        c.credits
-      FROM v_section_enrollment v
-      JOIN courses c
-        ON c.course_code = v.course_code
-      WHERE v.is_active = 1
-    `);
+app.use("/api/auth", authRoutes);
+app.use("/api", require("./portalRoutes"));
 
-    res.json({
-      success: true,
-      sections: rows,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
-    });
-  }
+app.use((req, res) => res.status(404).json({ success: false, message: "Endpoint not found." }));
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  const unavailable = connectionErrors.has(error.code);
+  const incompatible = schemaErrors.has(error.code);
+  const status = unavailable || incompatible ? 503 : error.status || 500;
+  const reference = status >= 500 ? logFailure(req, error, status) : undefined;
+  const message = unavailable ? "The portal database is unavailable. Try again when the database is back online."
+    : incompatible ? "The portal database is missing required data structures. Contact the portal administrator."
+    : status >= 500 ? "The portal server could not load this request. Retry or contact the portal administrator."
+    : error.type === "entity.parse.failed" ? "The request contains invalid JSON." : error.message;
+  res.status(status).json({
+    success: false,
+    message,
+    reference,
+  });
 });
 
-// 3. Register a student in selected sections
-app.post("/api/registrations", async (req, res) => {
-  const { studentId, sectionIds } = req.body;
-
-  if (
-    !studentId ||
-    !Array.isArray(sectionIds) ||
-    sectionIds.length === 0
-  ) {
-    return res.status(400).json({
-      success: false,
-      message: "Student ID and at least one section are required.",
-    });
-  }
-
-  const uniqueSectionIds = [...new Set(sectionIds)].sort();
-
-  let connection;
-
-  try {
-    connection = await db.getConnection();
-    await connection.beginTransaction();
-
-    // Check whether the student exists
-    const [students] = await connection.query(
-      "SELECT student_id FROM students WHERE student_id = ?",
-      [studentId]
-    );
-
-    if (students.length === 0) {
-      throw new Error("Student not found.");
+if (require.main === module) {
+  app.listen(port, error => {
+    if (error) {
+      console.error("Backend startup failed:", error.message);
+      process.exitCode = 1;
+      return;
     }
+    console.log(`Backend running at http://localhost:${port}`);
+  });
+}
 
-    // Validate and insert each selected section
-    for (const sectionId of uniqueSectionIds) {
-      const [sections] = await connection.query(
-        `SELECT section_id, capacity, is_active
-         FROM sections
-         WHERE section_id = ?
-         FOR UPDATE`,
-        [sectionId]
-      );
-
-      if (sections.length === 0 || !sections[0].is_active) {
-        throw new Error(`Section ${sectionId} is unavailable.`);
-      }
-
-      const [existing] = await connection.query(
-        `SELECT enrollment_id
-         FROM enrollments
-         WHERE student_id = ? AND section_id = ?`,
-        [studentId, sectionId]
-      );
-
-      if (existing.length > 0) {
-        throw new Error(`You are already enrolled in ${sectionId}.`);
-      }
-
-      const [counts] = await connection.query(
-        `SELECT COUNT(*) AS total
-         FROM enrollments
-         WHERE section_id = ?`,
-        [sectionId]
-      );
-
-      if (
-        Number(counts[0].total) >=
-        Number(sections[0].capacity)
-      ) {
-        throw new Error(`Section ${sectionId} is full.`);
-      }
-
-      await connection.query(
-        `INSERT INTO enrollments (student_id, section_id)
-         VALUES (?, ?)`,
-        [studentId, sectionId]
-      );
-    }
-
-    await connection.commit();
-
-    res.json({
-      success: true,
-      message: "Registration saved successfully!",
-      registeredSections: uniqueSectionIds,
-    });
-
-  } catch (error) {
-    if (connection) {
-      await connection.rollback();
-    }
-
-    res.status(400).json({
-      success: false,
-      message: error.message,
-    });
-
-  } finally {
-    if (connection) {
-      connection.release();
-    }
-  }
-});
-
-// 4. Start the backend server
-const PORT = process.env.PORT || 4000;
-
-app.listen(PORT, () => {
-  console.log(`Backend running at http://localhost:${PORT}`);
-});
+module.exports = app;

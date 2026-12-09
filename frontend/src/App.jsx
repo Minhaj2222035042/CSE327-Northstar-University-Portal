@@ -1,6 +1,5 @@
 import { useAuth } from "./hooks/useAuth.js";
-import { login, logout } from "./services/authService.js";
-import { useState } from "react";
+import { Component, useState } from "react";
 import { usePortal } from "./context/usePortal.js";
 
 
@@ -13,6 +12,7 @@ import {
 import FacultyPaymentHistory from "./pages/FacultyPaymentHistory";
 import AdminPortal from "./pages/AdminPortal";
 import CentralActivityHistory from "./pages/CentralActivityHistory.jsx";
+import PortalProfile from "./pages/PortalProfile.jsx";
 
 import StudentDashboard from "./pages/StudentDashboard";
 import CourseCatalog from "./pages/CourseCatalog";
@@ -28,6 +28,7 @@ import LoginPage from "./pages/LoginPage.jsx";
 
 const studentMenu = [
   { icon: "DB", label: "Dashboard" },
+  { icon: "PF", label: "Profile" },
   { icon: "CC", label: "Course Catalog" },
   { icon: "RG", label: "Registration" },
   { icon: "CS", label: "Class Schedule" },
@@ -39,7 +40,9 @@ const studentMenu = [
 
 const facultyMenu = [
   "Dashboard",
+  "Profile",
   "Assigned Sections",
+  "Class Schedule",
   "Student Roster",
   "Record Attendance",
   "Grade Entry",
@@ -74,17 +77,8 @@ const menus = {
 
 
 export default function App() {
-  const {
-    user,
-    authLoading,
-    isAuthenticated,
-    setAuthenticatedUser,
-  } = useAuth();
-
-  async function handleLogin(credentials) {
-    const response = await login(credentials);
-    setAuthenticatedUser(response?.user);
-  }
+  const { data, loadError, refresh, refreshing } = usePortal();
+  const { user, authLoading, isAuthenticated, signIn, signOut, clearAuthenticatedUser } = useAuth();
 
   if (authLoading) {
     return (
@@ -102,7 +96,29 @@ export default function App() {
   }
 
   if (!isAuthenticated) {
-    return <LoginPage onLogin={handleLogin} />;
+    return <LoginPage onLogin={signIn} />;
+  }
+
+  if (!data) {
+    return (
+      <div className="min-h-screen grid place-items-center bg-slate-50 p-5">
+        <div className="text-center">
+          <p role={loadError ? "alert" : "status"}>{loadError || "Loading portal records..."}</p>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            {loadError && (
+              <button type="button" className="rounded-lg bg-slate-900 px-4 py-2 text-white disabled:opacity-50"
+                onClick={refresh} disabled={refreshing} aria-busy={refreshing}>
+                {refreshing ? "Retrying…" : "Retry"}
+              </button>
+            )}
+            <button type="button" className="rounded-lg border border-slate-300 bg-white px-4 py-2"
+              onClick={clearAuthenticatedUser}>Back to Login</button>
+            <button type="button" className="rounded-lg border border-slate-300 bg-white px-4 py-2"
+              onClick={signOut}>Logout</button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return <PortalApp key={`${user.role}:${user.id}`} />;
@@ -110,28 +126,40 @@ export default function App() {
 
 
 
-export function PortalApp() {
-  const { clearAuthenticatedUser } = useAuth();
-  const [logoutPending, setLogoutPending] = useState(false);
-  const [logoutError, setLogoutError] = useState("");
+class PortalPageBoundary extends Component {
+  state = { failed: false };
 
-  async function handleLogout() {
-    if (logoutPending) return;
-
-    setLogoutPending(true);
-    setLogoutError("");
-
-    try {
-      await logout();
-      clearAuthenticatedUser();
-    } catch {
-      setLogoutError("Logout failed. Please try again.");
-    } finally {
-      setLogoutPending(false);
-    }
+  static getDerivedStateFromError() {
+    return { failed: true };
   }
+
+  componentDidCatch(error, info) {
+    console.error("Northstar page rendering failed", error.name, info.componentStack);
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">
+        This page could not be displayed. You can retry it or open another page.
+        {" "}<button type="button" className="font-semibold underline"
+          onClick={() => this.setState({ failed: false })}>Retry page</button>
+      </div>
+    );
+  }
+}
+
+function PortalPageContent({ render }) {
+  return render();
+}
+
+export function PortalApp() {
+  const { signOut } = useAuth();
   const {
     data,
+    loadError,
+    refresh,
+    refreshing,
     role,
     actor,
     selectedStudentId,
@@ -163,6 +191,9 @@ export function PortalApp() {
       : activePage;
 
     if (isFacultyPage) {
+      if (page === "Profile") {
+        return <PortalProfile profile={data.faculty.find(item => item.id === selectedFacultyId)} />;
+      }
       if (["Record Attendance", "Grade Entry", "Change History"].includes(page)) {
         const facultyId = selectedFacultyId;
 
@@ -174,7 +205,7 @@ export function PortalApp() {
           />
         );
       }
-      if (["Dashboard", "Assigned Sections", "Student Roster"].includes(page)) {
+      if (["Dashboard", "Assigned Sections", "Class Schedule", "Student Roster"].includes(page)) {
         const facultyId = selectedFacultyId;
 
         return (
@@ -208,6 +239,9 @@ export function PortalApp() {
     switch (page) {
       case "Dashboard":
         return <StudentDashboard />;
+
+      case "Profile":
+        return <PortalProfile profile={data.students.find(item => item.id === selectedStudentId)} />;
 
       case "Course Catalog":
         return <CourseCatalog />;
@@ -350,18 +384,12 @@ export function PortalApp() {
 
   <button
     type="button"
-    onClick={handleLogout}
-    disabled={logoutPending}
+    onClick={signOut}
     className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
   >
-    {logoutPending ? "Signing out..." : "Logout"}
+    Logout
   </button>
 
-  {logoutError && (
-    <p role="alert" className="text-xs text-red-600">
-      {logoutError}
-    </p>
-  )}
 
 
             <span className="hidden text-sm text-slate-600 sm:block">
@@ -375,6 +403,11 @@ export function PortalApp() {
         </header>
 
         <main className="mx-auto max-w-7xl p-5 md:p-8">
+          {loadError && (
+            <div role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">
+              {loadError} <button type="button" className="font-semibold underline" onClick={refresh} disabled={refreshing}>Retry</button>
+            </div>
+          )}
 
 
           {role === "Admin" && /^(Student|Faculty): /.test(activePage) && (
@@ -425,12 +458,14 @@ export function PortalApp() {
       Acting Role: {actor.role} | Actor ID: {actor.id}
     </p>
     <p className="mt-2 text-xs text-amber-700">
-      Actions use shared demo records and retain Admin identity.
+      Changes are recorded under your Admin identity.
     </p>
   </section>
 )}
 
-{renderContent()}
+          <PortalPageBoundary key={`${activePage}:${selectedStudentId}:${selectedFacultyId}`}>
+            <PortalPageContent render={renderContent} />
+          </PortalPageBoundary>
         </main>
       </div>
     </div>

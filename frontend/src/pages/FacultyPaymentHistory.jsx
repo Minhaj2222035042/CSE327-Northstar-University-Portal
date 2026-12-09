@@ -1,33 +1,25 @@
 import { useState } from 'react';
 
-// Fictional read-only payroll records. Replace with an authorized faculty API.
-const demoPayments = [
-  { id: 'SAL-202611', month: '2026-11', type: 'Salary', basic: 60000, allowance: 10000, deduction: 2500, date: '', method: 'Bank transfer', reference: '', status: 'Pending' },
-  { id: 'HON-202610', month: '2026-10', type: 'Honorarium', basic: 8000, allowance: 0, deduction: 0, date: '2026-11-05', method: 'Bank transfer', reference: 'DEMO-HON-1001', status: 'Paid' },
-  { id: 'SAL-202610', month: '2026-10', type: 'Salary', basic: 60000, allowance: 10000, deduction: 2500, date: '2026-10-29', method: 'Bank transfer', reference: 'DEMO-SAL-1001', status: 'Paid' },
-  { id: 'SAL-202609', month: '2026-09', type: 'Salary', basic: 60000, allowance: 10000, deduction: 2500, date: '2026-09-30', method: 'Bank transfer', reference: 'DEMO-SAL-0901', status: 'Paid' },
-];
 const net = p => p.basic + p.allowance - p.deduction;
 const money = n => `BDT ${n.toLocaleString('en-BD')}`;
 const monthLabel = value => new Date(`${value}-01T12:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
 const dateLabel = value => value ? new Date(`${value}T12:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Not paid yet';
 const panel = 'rounded-2xl border border-slate-200 bg-white p-5 shadow-sm';
 
-export default function FacultyPaymentHistory({ payments = demoPayments, facultyName = "Demo Faculty" }) {
+export default function FacultyPaymentHistory({ payments = [], facultyName = "Faculty" }) {
   const [month, setMonth] = useState('All');
   const [status, setStatus] = useState('All');
   const filtered = payments.filter(p => (month === 'All' || p.month === month) && (status === 'All' || p.status === status));
   const paid = payments.filter(p => p.status === 'Paid');
-  const latest = [...paid].sort((a,b) => b.date.localeCompare(a.date))[0];
+  const latest = [...paid].sort((a,b) => String(b.date ?? '').localeCompare(String(a.date ?? '')))[0];
   return <div className="space-y-6">
     <section className="rounded-2xl bg-gradient-to-r from-slate-950 to-cyan-900 p-7 text-white">
       <p className="text-sm text-cyan-300">FACULTY FINANCE · {facultyName.toUpperCase()}</p>
       <h2 className="mt-2 text-3xl font-bold">Payment History</h2>
       <p className="mt-3 text-sm text-slate-300">Review salary, honorarium and payment breakdowns.</p>
     </section>
-    <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Fictional demonstration records, not actual salary or bank transactions. This page is read-only; payroll API and secure faculty access are not connected.</p>
     <section className="grid gap-4 sm:grid-cols-3">
-      {[['Total paid', money(paid.reduce((sum,p) => sum + net(p),0))], ['Pending amount', money(payments.filter(p => p.status === 'Pending').reduce((sum,p) => sum + net(p),0))], ['Last payment', latest ? money(net(latest)) : 'No payments']].map(([label,value]) => <div key={label} className={panel}><p className="text-sm text-slate-500">{label}</p><p className="mt-2 text-2xl font-bold text-slate-900">{value}</p><p className="mt-2 text-xs text-slate-500">{label === 'Last payment' ? dateLabel(latest?.date) : 'Across all demo records'}</p></div>)}
+      {[['Total paid', money(paid.reduce((sum,p) => sum + net(p),0))], ['Pending amount', money(payments.filter(p => p.status === 'Pending').reduce((sum,p) => sum + net(p),0))], ['Last payment', latest ? money(net(latest)) : 'No payments']].map(([label,value]) => <div key={label} className={panel}><p className="text-sm text-slate-500">{label}</p><p className="mt-2 text-2xl font-bold text-slate-900">{value}</p><p className="mt-2 text-xs text-slate-500">{label === 'Last payment' ? dateLabel(latest?.date) : 'Across all records'}</p></div>)}
     </section>
     <section className={panel}>
       <div className="flex flex-wrap items-end gap-4">

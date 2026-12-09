@@ -2,10 +2,6 @@ import { useState } from "react";
 import { usePortal } from "../context/usePortal.js";
 import { getAssignedSections } from "../services/portalSelectors.js";
 import { gradePoints, localDate } from "../services/faculty.js";
-import {
-  updateAttendance,
-  updateGrades,
-} from "../services/academicService.js";
 
 const panel =
   "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
@@ -100,17 +96,15 @@ function AcademicEditor({ page, facultyId, section, date }) {
     g => g.sectionId === section.id
   );
 
-  const [marks, setMarks] = useState(
-    previousAttendance?.marks || {}
-  );
-
-  const [grades, setGrades] = useState(
-    previousDraft?.grades || {}
-  );
+  const [editedMarks, setMarks] = useState(null);
+  const [editedGrades, setGrades] = useState(null);
+  const marks = editedMarks ?? previousAttendance?.marks ?? {};
+  const grades = editedGrades ?? previousDraft?.grades ?? {};
 
   const [query, setQuery] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState(false);
+  const [pending, setPending] = useState(false);
 
   const locked = Boolean(published);
 
@@ -132,54 +126,31 @@ function AcademicEditor({ page, facultyId, section, date }) {
     document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function save(publish = false) {
+  async function save(publish = false) {
+    if (pending || (publish && !window.confirm("Publish and lock grades for this section?"))) return;
+    setPending(true);
     try {
-      if (publish && !window.confirm(
-        "Publish and lock grades for this section?"
-      )) return;
-
-      const permission = attendance
-        ? previousAttendance
-          ? "faculty.editAttendance"
-          : "faculty.recordAttendance"
-        : publish
-          ? "faculty.gradePublication"
-          : "faculty.gradeEntry";
-
       const action = attendance
         ? "Attendance saved"
         : publish
           ? "Grades published"
           : "Grade draft saved";
 
-      commitChange(
-        permission,
-        current => attendance
-          ? updateAttendance(
-              current, facultyId, section.id, date, marks
-            )
-          : updateGrades(
-              current, facultyId, section.id, grades, publish
-            ),
-        {
-          action,
-          targetType: "Section",
-          targetId: section.id,
-          previousValue: attendance
-            ? previousAttendance?.marks || {}
-            : previousDraft?.grades || {},
-          newValue: attendance ? marks : grades,
-          note: attendance
-            ? `Faculty context: ${facultyId}; Date: ${date}`
-            : `Faculty context: ${facultyId}`,
-        }
+      const path = `/sections/${encodeURIComponent(section.id)}`;
+      await commitChange(
+        `${path}/${attendance ? "attendance" : "grades"}`, "PUT",
+        attendance ? { facultyId, date, marks } : { facultyId, grades, publish }
       );
+      if (attendance) setMarks(null);
+      else setGrades(null);
 
       setError(false);
       setMessage(`${action} by ${actor.name}.`);
     } catch (e) {
       setError(true);
       setMessage(e.message);
+    } finally {
+      setPending(false);
     }
   }
 
@@ -338,7 +309,7 @@ function AcademicEditor({ page, facultyId, section, date }) {
         {!attendance && can("faculty.exportGrades") && <button className={button} onClick={exportGrades}>Export Saved Grades CSV</button>}
         <button
           className={button}
-          disabled={locked}
+          disabled={pending || locked}
           onClick={() => save(false)}
         >
           {attendance ? "Save Attendance" : "Save Draft"}
@@ -347,7 +318,7 @@ function AcademicEditor({ page, facultyId, section, date }) {
         {!attendance && (
           <button
             className={button}
-            disabled={locked}
+            disabled={pending || locked}
             onClick={() => save(true)}
           >
             Publish Grades

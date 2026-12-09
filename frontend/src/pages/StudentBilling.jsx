@@ -1,51 +1,25 @@
 
-const demoInvoices = [
-  {
-    id: "INV-001",
-    description: "Fall 2026 Semester Tuition (Demo)",
-    amount: 45000,
-    status: "Pending",
-  },
-  {
-    id: "INV-002",
-    description: "Semester Administrative Fee (Demo)",
-    amount: 3000,
-    status: "Paid",
-  },
-];
-
-const demoPayments = [
-  {
-    id: "PAY-001",
-    date: "2026-10-15",
-    description: "Demo Tuition Payment",
-    amount: 20000,
-    status: "Verified",
-  },
-  {
-    id: "PAY-002",
-    date: "2026-10-20",
-    description: "Demo Administrative Fee",
-    amount: 3000,
-    status: "Verified",
-  },
-];
+import { usePortal } from "../context/usePortal.js";
 
 const formatCurrency = (amount) =>
   `BDT ${amount.toLocaleString("en-BD")}`;
 
 export default function StudentBilling() {
-  const totalCharges = demoInvoices.reduce(
+  const { data, selectedStudentId } = usePortal();
+  const invoices = data.studentInvoices.filter(item => item.studentId === selectedStudentId);
+  const payments = data.studentPayments.filter(item => item.studentId === selectedStudentId)
+    .map(item => ({ ...item, description: item.reference || item.id }));
+  const totalCharges = invoices.reduce(
     (total, invoice) => total + invoice.amount,
     0
   );
 
-  const totalPaid = demoPayments.reduce(
+  const totalPaid = payments.filter(payment => payment.status === "Verified").reduce(
     (total, payment) => total + payment.amount,
     0
   );
 
-  const balance = totalCharges - totalPaid;
+  const balance = invoices.filter(invoice => invoice.status === "Pending").reduce((sum, invoice) => sum + invoice.amount, 0);
 
   return (
     <div className="space-y-6">
@@ -100,7 +74,7 @@ export default function StudentBilling() {
             Semester Charges
           </h3>
           <p className="text-sm text-slate-500">
-            Illustrative Fall 2026 invoice records
+            Recorded tuition invoices
           </p>
         </div>
 
@@ -116,7 +90,7 @@ export default function StudentBilling() {
             </thead>
 
             <tbody>
-              {demoInvoices.map((invoice) => (
+              {invoices.map((invoice) => (
                 <tr
                   key={invoice.id}
                   className="border-t border-slate-100"
@@ -171,7 +145,7 @@ export default function StudentBilling() {
             </thead>
 
             <tbody>
-              {demoPayments.map((payment) => (
+              {payments.map((payment) => (
                 <tr
                   key={payment.id}
                   className="border-t border-slate-100"
@@ -206,8 +180,7 @@ export default function StudentBilling() {
         </h3>
         <p className="mt-2 text-sm text-amber-800">
           All charges and payments shown here are fictional
-          demonstration records. No actual transactions
-          are processed. The official tuition rate must
+          Payment history shows the records associated with this student.
           be confirmed before implementing billing calculations.
         </p>
       </section>

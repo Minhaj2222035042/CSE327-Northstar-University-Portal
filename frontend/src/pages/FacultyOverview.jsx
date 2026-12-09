@@ -39,7 +39,7 @@ export default function FacultyOverview({ page, facultyId }) {
     <div className="space-y-6">
       <section className="rounded-2xl bg-gradient-to-r from-slate-950 to-cyan-900 p-7 text-white">
         <p className="text-sm text-cyan-300">
-          FACULTY WORKSPACE - FALL 2026
+          FACULTY WORKSPACE
         </p>
 
         <h2 className="mt-2 text-3xl font-bold">

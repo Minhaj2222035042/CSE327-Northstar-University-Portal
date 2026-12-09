@@ -11,7 +11,7 @@ export default function CourseCatalog() {
     ...course,
     credits: course.credits ?? "TBA",
     department: course.department || "TBA",
-    prerequisite: course.prerequisite || "TBA",
+    prerequisite: data.advisorRules.filter(rule => rule.code === course.code).map(rule => rule.prerequisite).join(", ") || "TBA",
   }));
   const [search, setSearch] = useState("");
 

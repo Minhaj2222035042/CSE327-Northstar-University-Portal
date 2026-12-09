@@ -68,7 +68,7 @@ export function getStudentGrades(data, studentId) {
         ...section,
         grade,
         point: gradePoints[grade],
-        semester: "Fall 2026",
+        semester: record.semester || "Unspecified",
       }];
     });
 }

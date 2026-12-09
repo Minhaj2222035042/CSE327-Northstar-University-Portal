@@ -8,11 +8,13 @@ export default function StudentDashboard() {
   const courses = getEnrolledSections(data, id).map(s => ({ ...s, name: s.title,
     faculty: data.faculty.find(f => f.id === s.facultyId)?.name || "Faculty TBA",
     status: s.active === false ? "Archived section" : "Enrolled" }));
+  const terms = [...new Set(courses.map(course => course.semester).filter(Boolean))];
+  const semester = terms.length ? terms.join(", ") : "Unspecified";
   const stats = [
     { label: "Enrolled Courses", value: courses.length, icon: "â–¤" },
     { label: "Known Credits", value: courses.reduce((n,s) => n + (Number(s.credits)||0),0), icon: "â—ˆ" },
     { label: "Student ID", value: id, icon: "âœ“" },
-    { label: "Current Semester", value: "Fall 2026", icon: "â–¦" },
+    { label: "Current Semester", value: semester, icon: "â–¦" },
   ];
   return (
     <div className="space-y-7">
@@ -59,11 +61,12 @@ export default function StudentDashboard() {
             </p>
           </div>
           <span className="rounded-full bg-cyan-50 px-3 py-1 text-xs font-medium text-cyan-700">
-            Fall 2026
+            {semester}
           </span>
         </div>
 
-        <div className="overflow-x-auto">
+        {courses.length === 0 && <p className="p-6 text-sm text-slate-500">You have no course enrollments yet.</p>}
+        {courses.length > 0 && <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-slate-500">
               <tr>
@@ -102,12 +105,10 @@ export default function StudentDashboard() {
               ))}
             </tbody>
           </table>
-        </div>
+        </div>}
       </section>
 
-      <p className="text-xs text-slate-500">
-        Shared demo enrollment records; backend integration is pending.
-      </p>
+
     </div>
   );
 }

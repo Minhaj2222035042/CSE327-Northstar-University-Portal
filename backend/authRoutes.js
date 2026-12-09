@@ -1,0 +1,115 @@
+const crypto = require("node:crypto");
+const { promisify } = require("node:util");
+const router = require("express").Router();
+const db = require("./config/db");
+const { production } = require("./config/env");
+
+const scrypt = promisify(crypto.scrypt);
+const roles = new Set(["Student", "Faculty", "Admin"]);
+const cookieName = "northstar_session";
+const cookieOptions = { httpOnly: true, sameSite: "lax", secure: production, path: "/" };
+const sessionLifetime = 8 * 60 * 60 * 1000;
+
+function hash(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+function sessionToken(req) {
+  const token = (req.headers.cookie || "")
+    .split(";")
+    .map(item => item.trim())
+    .find(item => item.startsWith(`${cookieName}=`))
+    ?.slice(cookieName.length + 1);
+  return /^[a-f0-9]{64}$/.test(token || "") ? token : null;
+}
+
+function unauthorized(res, message = "Sign in to continue.") {
+  return res.status(401).json({ success: false, message });
+}
+
+async function requireSession(req, res, next) {
+  const token = sessionToken(req);
+  if (!token) return unauthorized(res);
+  const [rows] = await db.execute(
+    `SELECT u.user_id AS id, u.full_name AS name, u.role
+     FROM portal_sessions s JOIN portal_users u ON u.user_id = s.user_id
+     WHERE s.token_hash = ? AND s.expires_at > UTC_TIMESTAMP() AND u.is_active = 1`,
+    [hash(token)]
+  );
+  if (!rows.length) {
+    res.clearCookie(cookieName, cookieOptions);
+    return unauthorized(res, "Your session has expired. Sign in again.");
+  }
+  req.user = rows[0];
+  next();
+}
+
+router.use((req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  next();
+});
+
+router.post("/login", async (req, res) => {
+  const { userId, password, role } = req.body || {};
+  if (typeof userId !== "string" || !userId.trim() || userId.trim().length > 20 ||
+      typeof password !== "string" || !password || password.length > 256 ||
+      (role !== undefined && !roles.has(role))) {
+    return res.status(400).json({ success: false, message: "Enter a valid University ID, password and role." });
+  }
+
+  const [rows] = await db.execute(
+    `SELECT user_id AS id, full_name AS name, role, password_salt, password_hash
+     FROM portal_users WHERE user_id = ? AND is_active = 1`,
+    [userId.trim()]
+  );
+  const user = rows[0];
+  const correctFormat = /^[a-f\d]{128}$/i.test(user?.password_hash || "");
+  const actual = await scrypt(password, user?.password_salt || "northstar-dummy-salt", 64);
+  const expected = correctFormat ? Buffer.from(user.password_hash, "hex") : Buffer.alloc(64);
+  const passwordMatches = crypto.timingSafeEqual(actual, expected);
+  if (!user || !correctFormat || !passwordMatches || (role && user.role !== role)) {
+    return unauthorized(res, "University ID, password or role is incorrect.");
+  }
+
+  const profileQuery = user.role === "Student" ? "SELECT student_id AS id FROM students WHERE student_id = ?"
+    : user.role === "Faculty" ? "SELECT faculty_id AS id FROM faculty WHERE faculty_id = ?" : null;
+  if (profileQuery) {
+    const [[profile]] = await db.execute(profileQuery, [user.id]);
+    if (profile?.id !== user.id) {
+      return res.status(403).json({ success: false, message: "No matching university profile is linked to this account. Contact the portal administrator." });
+    }
+  }
+
+  const token = crypto.randomBytes(32).toString("hex");
+  const previous = sessionToken(req);
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+    await connection.execute(
+      "INSERT INTO portal_sessions (token_hash, user_id, expires_at) VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 8 HOUR))",
+      [hash(token), user.id]
+    );
+    if (previous) await connection.execute("DELETE FROM portal_sessions WHERE token_hash = ?", [hash(previous)]);
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+
+  res.cookie(cookieName, token, { ...cookieOptions, maxAge: sessionLifetime });
+  res.json({ success: true, user: { id: user.id, name: user.name, role: user.role } });
+});
+
+router.get("/me", requireSession, (req, res) => res.json({ success: true, user: req.user }));
+
+router.post("/logout", async (req, res) => {
+  const token = sessionToken(req);
+  res.clearCookie(cookieName, cookieOptions);
+  if (token) await db.execute("DELETE FROM portal_sessions WHERE token_hash = ?", [hash(token)]);
+  res.json({ success: true });
+});
+
+module.exports = router;
+module.exports.requireSession = requireSession;
