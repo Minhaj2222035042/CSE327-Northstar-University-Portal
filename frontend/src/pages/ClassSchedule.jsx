@@ -11,10 +11,10 @@ const weekdays = [
 ];
 
 export default function ClassSchedule() {
-  const { data, role, selectedStudentId } = usePortal();
+  const { data, role, actor, selectedStudentId } = usePortal();
 
   const studentId =
-    role === "Admin" ? selectedStudentId : "2026001";
+    role === "Admin" ? selectedStudentId : actor.id;
 
   const enrolledIds = new Set(
     data.enrollments

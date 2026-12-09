@@ -2,16 +2,16 @@
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 
-import App from "./App.jsx";
-import { PortalProvider } from "./context/PortalContext.jsx";
+import AuthProvider from "./context/AuthContext.jsx";
+import AuthenticatedPortalRoot from "./AuthenticatedPortalRoot.jsx";
 import "./index.css";
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <BrowserRouter>
-      <PortalProvider>
-        <App />
-      </PortalProvider>
+      <AuthProvider>
+        <AuthenticatedPortalRoot />
+      </AuthProvider>
     </BrowserRouter>
   </React.StrictMode>
 );

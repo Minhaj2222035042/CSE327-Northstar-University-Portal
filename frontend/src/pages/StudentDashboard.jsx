@@ -2,17 +2,17 @@ import { usePortal } from "../context/usePortal.js";
 import { getEnrolledSections } from "../services/portalSelectors.js";
 
 export default function StudentDashboard() {
-  const { data, role, selectedStudentId } = usePortal();
-  const id = role === "Admin" ? selectedStudentId : "2026001";
+  const { data, role, actor, selectedStudentId } = usePortal();
+  const id = role === "Admin" ? selectedStudentId : actor.id;
   const student = data.students.find(s => s.id === id);
   const courses = getEnrolledSections(data, id).map(s => ({ ...s, name: s.title,
     faculty: data.faculty.find(f => f.id === s.facultyId)?.name || "Faculty TBA",
     status: s.active === false ? "Archived section" : "Enrolled" }));
   const stats = [
-    { label: "Enrolled Courses", value: courses.length, icon: "▤" },
-    { label: "Known Credits", value: courses.reduce((n,s) => n + (Number(s.credits)||0),0), icon: "◈" },
-    { label: "Student ID", value: id, icon: "✓" },
-    { label: "Current Semester", value: "Fall 2026", icon: "▦" },
+    { label: "Enrolled Courses", value: courses.length, icon: "â–¤" },
+    { label: "Known Credits", value: courses.reduce((n,s) => n + (Number(s.credits)||0),0), icon: "â—ˆ" },
+    { label: "Student ID", value: id, icon: "âœ“" },
+    { label: "Current Semester", value: "Fall 2026", icon: "â–¦" },
   ];
   return (
     <div className="space-y-7">
