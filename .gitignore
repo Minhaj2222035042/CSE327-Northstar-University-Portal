@@ -1,10 +1,4 @@
-﻿
-# Local development backups
-/frontend-backup/
-/frontend/src/App.jsx.backup
-/frontend/src/App.jsx.before-faculty.bak
-/ntent .gitignore -Tail 5
-# Environment variables and secrets
+﻿# Environment variables and secrets
 .env
 .env.*
 !.env.example
@@ -16,6 +10,32 @@ node_modules/
 # Build files
 dist/
 **/dist/
+build/
+coverage/
 
 # Log files
 *.log
+npm-debug.log*
+
+# Local development backups
+/frontend-backup/
+/frontend/src/App.jsx.backup
+/frontend/src/App.jsx.before-faculty.bak
+/frontend/package-lock.backup.json
+*.backup
+*.bak
+*.backup.json
+
+# Database backups
+*.sql.bak
+*.sql.gz
+/database/backups/
+/database-backups/
+
+# Temporary files
+*.tmp
+*.temp
+
+# Operating system files
+.DS_Store
+Thumbs.db

@@ -52,6 +52,8 @@ export default function ClassSchedule() {
         color: "bg-cyan-50 border-cyan-200 text-cyan-900",
       };
     });
+  const terms = [...new Set(sampleClasses.map(section => section.semester).filter(Boolean))];
+  const semester = terms.length ? terms.join(", ") : "Unspecified";
   const totalSessions = sampleClasses.reduce(
     (total, course) => total + course.days.length,
     0
@@ -109,7 +111,7 @@ export default function ClassSchedule() {
             Class Schedule
           </h2>
           <p className="mt-2 text-sm text-slate-300">
-            Your weekly class schedule for Fall 2026.
+            Your weekly class schedule for {semester}.
           </p>
         </div>
 
@@ -134,7 +136,7 @@ export default function ClassSchedule() {
           },
           {
             label: "Current Semester",
-            value: "Fall 2026",
+            value: semester,
           },
         ].map((stat) => (
           <div
@@ -214,8 +216,7 @@ export default function ClassSchedule() {
 
       <p className="text-xs text-slate-500">
         Shared enrollment timetable — course times and rooms are sample
-        information. The downloaded CSV contains this demo
-        schedule from the shared demo enrollment records.
+        information. The downloaded CSV reflects your enrolled sections.
       </p>
     </div>
   );

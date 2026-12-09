@@ -167,16 +167,11 @@ export default function StudentGradeSheet({ publishedRecords = [] }) {
 
       <section className="rounded-xl border border-amber-200 bg-amber-50 p-5">
         <h3 className="font-bold text-amber-900">
-          Demo Grade Sheet Information
+          Grade Sheet Information
         </h3>
 
         <p className="mt-2 text-sm text-amber-800">
-          All grades, grade points, and GPA calculations
-          shown here are illustrative. The actual grading
-          scale, repeat-course rules, and official results
-          must be verified and integrated with the university
-          backend before this feature is used for real
-          academic records.
+          GPA is calculated from published grades and courses with recorded credits.
         </p>
       </section>
     </div>

@@ -1,14 +1,15 @@
 
 const mysql = require("mysql2/promise");
-require("dotenv").config();
+const { database } = require("./env");
 
 const db = mysql.createPool({
-  host: process.env.DB_HOST,
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-  database: process.env.DB_NAME,
+  ...database,
   waitForConnections: true,
   connectionLimit: 10,
+  dateStrings: true,
+  connectTimeout: 5000,
+  supportBigNumbers: true,
+  bigNumberStrings: true,
 });
 
 module.exports = db;

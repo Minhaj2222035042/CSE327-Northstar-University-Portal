@@ -1,154 +1,92 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../hooks/useAuth.js";
 import { PortalContext } from "./portalContext.js";
-
-import { useState, useRef } from "react";
-
-import {
-  ROLES,
-  hasPermission,
-} from "../services/permissions.js";
-
-import {
-  STORAGE_KEY,
-  loadPortalStore,
-  savePortalStore,
-} from "../services/portalStore.js";
-
-import {
-  migrateLegacyData,
-} from "../services/migration.js";
-
-import {
-  appendAuditEntry,
-} from "../services/audit.js";
-
-
-
-
+import { request } from "../services/authService.js";
+import { ROLES, hasPermission } from "../services/permissions.js";
 
 export function PortalProvider({ children }) {
-  const [data, setData] = useState(() => {
-    if (localStorage.getItem(STORAGE_KEY) === null) {
-      return migrateLegacyData();
-    }
-
-    return loadPortalStore();
-  });
-
-  const dataRef = useRef(data);
-
-  const { user } = useAuth();
+  const { user, clearAuthenticatedUser } = useAuth();
+  const [data, setData] = useState(null);
+  const [loadError, setLoadError] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const [adminStudentId, setSelectedStudentId] = useState("");
+  const [adminFacultyId, setSelectedFacultyId] = useState("");
+  const latestRequest = useRef(0);
+  const lifecycle = useRef(null);
+  const requestPending = useRef(false);
   const role = user?.role ?? null;
 
-  const [adminStudentId, setSelectedStudentId] =
-    useState(() => data.students[0]?.id ?? "");
-
-  const [adminFacultyId, setSelectedFacultyId] =
-    useState(() => data.faculty[0]?.id ?? "");
-
-  const actor = user;
-
-  const selectedStudentId =
-    role === ROLES.STUDENT
-      ? actor?.id
-      : role === ROLES.ADMIN
-        ? adminStudentId
-        : null;
-
-  const selectedFacultyId =
-    role === ROLES.FACULTY
-      ? actor?.id
-      : role === ROLES.ADMIN
-        ? adminFacultyId
-        : null;
-
-  function can(permission) {
-    return Boolean(actor) && hasPermission(role, permission);
-  }
-
-
-
-  function selectStudent(studentId) {
-    if (!can("admin.selectStudent")) {
-      throw new Error("Permission denied.");
+  const refresh = useCallback(async () => {
+    const signal = lifecycle.current?.signal;
+    if (!signal || signal.aborted) return;
+    const sequence = ++latestRequest.current;
+    requestPending.current = true;
+    setRefreshing(true);
+    try {
+      const response = await request("/portal", { signal });
+      if (signal?.aborted || sequence !== latestRequest.current) return;
+      if (response.data?.version !== 2 || !Array.isArray(response.data.students) || !Array.isArray(response.data.sections)) {
+        throw new Error("The portal server returned incomplete dashboard data. Try again.");
+      }
+      setData(response.data);
+      setLoadError("");
+    } catch (error) {
+      if (signal?.aborted || sequence !== latestRequest.current) return;
+      if (error.status === 401) {
+        clearAuthenticatedUser();
+        return;
+      }
+      setLoadError(error.reference ? `${error.message} Reference: ${error.reference}` : error.message);
+    } finally {
+      if (!signal.aborted && sequence === latestRequest.current) {
+        requestPending.current = false;
+        setRefreshing(false);
+      }
     }
+  }, [clearAuthenticatedUser]);
 
-    const student = dataRef.current.students.find(
-      s => s.id === studentId
-    );
-
-    if (!student) {
-      throw new Error("Student not found.");
+  useEffect(() => {
+    if (!user) return;
+    const controller = new AbortController();
+    lifecycle.current = controller;
+    function update() {
+      if (document.visibilityState === "visible" && !requestPending.current) void refresh();
     }
-
-    setSelectedStudentId(studentId);
-  }
-
-  function selectFaculty(facultyId) {
-    if (!can("admin.selectFaculty")) {
-      throw new Error("Permission denied.");
-    }
-
-    const faculty = dataRef.current.faculty.find(
-      f => f.id === facultyId
-    );
-
-    if (!faculty) {
-      throw new Error("Faculty not found.");
-    }
-
-    setSelectedFacultyId(facultyId);
-  }
-
-  function commitChange(permission, updater, audit) {
-    if (!can(permission)) {
-      throw new Error("Permission denied.");
-    }
-
-    const next = updater(
-      structuredClone(dataRef.current)
-    );
-
-    if (!next || next.version !== 2) {
-      throw new Error("Invalid portal data.");
-    }
-
-    const updated = {
-      ...next,
-      activityHistory: appendAuditEntry(
-        dataRef.current.activityHistory,
-        {
-          ...audit,
-          actorId: actor.id,
-          actorName: actor.name,
-          actorRole: actor.role,
-        }
-      ),
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) void refresh();
+    });
+    const timer = window.setInterval(update, 5000);
+    window.addEventListener("focus", update);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", update);
     };
+  }, [user, refresh]);
 
-    savePortalStore(updated);
-
-    dataRef.current = updated;
-    setData(updated);
-
-    return updated;
+  async function commitChange(endpoint, method, input) {
+    const signal = lifecycle.current?.signal;
+    try {
+      const result = await request(endpoint, { method, body: JSON.stringify(input), signal });
+      await refresh();
+      return result;
+    } catch (error) {
+      if (!signal?.aborted && error.status === 401) clearAuthenticatedUser();
+      throw error;
+    }
   }
 
-  const value = {
-    data,
-    role,
-    actor,
-    can,
-
-    selectedStudentId,
-    selectedFacultyId,
-    selectStudent,
-    selectFaculty,
-    commitChange,
-  };
+  const selectedStudentId = role === ROLES.STUDENT ? user.id
+    : data?.students.find(student => student.id === adminStudentId)?.id ?? data?.students[0]?.id ?? "";
+  const selectedFacultyId = role === ROLES.FACULTY ? user.id
+    : data?.faculty.find(faculty => faculty.id === adminFacultyId)?.id ?? data?.faculty[0]?.id ?? "";
 
   return (
-    <PortalContext.Provider value={value}>
+    <PortalContext.Provider value={{
+      data, loadError, refresh, refreshing, role, actor: user, can: permission => hasPermission(role, permission),
+      selectedStudentId, selectedFacultyId, selectStudent: setSelectedStudentId,
+      selectFaculty: setSelectedFacultyId, commitChange,
+    }}>
       {children}
     </PortalContext.Provider>
   );

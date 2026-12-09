@@ -33,7 +33,7 @@ export default function StudentAttendance({ liveRecords = [] }) {
         </h2>
 
         <p className="mt-2 text-sm text-slate-300">
-          Track your course-wise demo attendance and overall
+          Track your course attendance and overall
           class participation.
         </p>
       </section>
@@ -79,7 +79,7 @@ export default function StudentAttendance({ liveRecords = [] }) {
         </h3>
 
         <p className="mt-1 text-sm text-slate-500">
-          Fall 2026 · Shared recorded sessions. Late is counted separately.
+          Recorded sessions. Late is counted separately.
         </p>
 
         <div className="mt-6 grid gap-5 md:grid-cols-2">
@@ -172,9 +172,7 @@ export default function StudentAttendance({ liveRecords = [] }) {
         <p className="mt-2 text-sm text-cyan-800">
           Attendance percentage is calculated as:
           (Present / Total Classes) × 100.
-          All records shown here are demonstration data.
-          Actual attendance will be retrieved from the
-          university database after backend integration.
+
         </p>
       </section>
     </div>

@@ -1,0 +1,135 @@
+const { portalSchema } = require("./portalSchema");
+
+async function query(connection, sql, values = []) {
+  const [rows] = await connection.execute(sql, values);
+  return rows;
+}
+
+function records(rows, key, column, value, defaults = () => ({})) {
+  const groups = new Map();
+  for (const row of rows) {
+    const id = row[key];
+    if (!groups.has(id)) groups.set(id, { sectionId: row.sectionId, ...defaults(row), [column]: Object.create(null) });
+    if (row.studentId !== null) groups.get(id)[column][row.studentId] = row[value];
+  }
+  return [...groups.values()];
+}
+
+function details(value) {
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === "object" ? parsed : { note: value };
+  } catch {
+    return { note: value };
+  }
+}
+
+async function loadPortal(connection, user) {
+  const id = user.id;
+  const admin = user.role === "Admin";
+  const student = user.role === "Student";
+  const faculty = user.role === "Faculty";
+  const schema = await portalSchema(connection);
+  const activeEnrollment = schema.enrollmentDrops ? " AND e.dropped_at IS NULL" : "";
+
+  const studentScope = student ? " WHERE st.student_id = ?" : faculty
+    ? ` WHERE EXISTS (SELECT 1 FROM enrollments e JOIN sections s USING (section_id)
+        WHERE e.student_id = st.student_id AND s.faculty_id = ?${activeEnrollment})` : "";
+  const sectionScope = faculty ? " WHERE s.faculty_id = ?" : student
+    ? ` WHERE s.is_active = 1 OR EXISTS (SELECT 1 FROM enrollments e
+        WHERE e.section_id = s.section_id AND e.student_id = ?${activeEnrollment})` : "";
+  const enrollmentScope = student ? " AND e.student_id = ?" : faculty ? " AND s.faculty_id = ?" : "";
+  const academicScope = student ? " AND r.student_id = ?" : faculty ? " AND s.faculty_id = ?" : "";
+  const scoped = admin ? [] : [id];
+
+  const students = await query(connection,
+    "SELECT st.student_id AS id, st.full_name AS name, st.department" +
+    (faculty ? "" : ", st.email, st.phone") + " FROM students st" + studentScope + " ORDER BY st.student_id", scoped);
+  const facultyRows = await query(connection,
+    "SELECT faculty_id AS id, full_name AS name, department, designation" +
+    (student ? "" : ", email, phone") + " FROM faculty" +
+    (faculty ? " WHERE faculty_id = ?" : "") + " ORDER BY faculty_id", faculty ? [id] : []);
+  if ((student && students[0]?.id !== id) || (faculty && facultyRows[0]?.id !== id)) {
+    throw Object.assign(new Error("No matching university profile is linked to this account. Contact the portal administrator."), { status: 403 });
+  }
+  const courses = await query(connection, "SELECT course_code AS id, course_code AS code, course_title AS title, credits FROM courses ORDER BY course_code");
+  const advisorRules = schema.advisorRules
+    ? await query(connection, "SELECT course_code AS code, prerequisite_code AS prerequisite, reason FROM advisor_rules ORDER BY prerequisite_code")
+    : [];
+  const sections = await query(connection, `
+    SELECT s.section_id AS id, s.course_code AS code, c.course_title AS title, s.section_number AS section,
+           s.faculty_id AS facultyId, s.capacity, c.credits, s.schedule_text AS schedule, s.room,
+           ${schema.sectionTerms ? "s.semester" : "NULL"} AS semester, s.is_active AS active,
+           (SELECT COUNT(*) FROM enrollments e WHERE e.section_id = s.section_id${activeEnrollment}) AS enrolled,
+           (EXISTS (SELECT 1 FROM attendance_sessions a WHERE a.section_id = s.section_id) OR
+            EXISTS (SELECT 1 FROM draft_grades d WHERE d.section_id = s.section_id) OR
+            EXISTS (SELECT 1 FROM published_grades p WHERE p.section_id = s.section_id)) AS academicLocked
+    FROM sections s JOIN courses c USING (course_code)` + sectionScope + " ORDER BY s.course_code, s.section_number", scoped);
+  const enrollments = await query(connection, `
+    SELECT e.enrollment_id AS id, e.student_id AS studentId, e.section_id AS sectionId
+    FROM enrollments e JOIN sections s USING (section_id) WHERE 1 = 1${activeEnrollment}` + enrollmentScope, scoped);
+  const marks = await query(connection, `
+    SELECT a.attendance_id AS id, a.section_id AS sectionId, a.session_date AS date, r.student_id AS studentId, r.attendance_status AS mark
+    FROM attendance_sessions a JOIN sections s USING (section_id)
+    LEFT JOIN attendance_marks r USING (attendance_id)
+    WHERE 1 = 1` + academicScope + " ORDER BY a.session_date", scoped);
+  const draft = student ? [] : await query(connection, `
+    SELECT r.section_id AS sectionId, r.student_id AS studentId, r.grade
+    FROM draft_grades r JOIN sections s USING (section_id) WHERE 1 = 1` + academicScope, scoped);
+  const published = await query(connection, `
+    SELECT r.section_id AS sectionId, r.student_id AS studentId, r.grade, r.semester, r.published_at AS publishedAt
+    FROM published_grades r JOIN sections s USING (section_id) WHERE 1 = 1` + academicScope, scoped);
+  const studentPayments = faculty ? [] : await query(connection, `
+    SELECT p.payment_id AS id, p.student_id AS studentId, st.full_name AS student, p.amount,
+           p.payment_date AS date, COALESCE(p.transaction_reference, '') AS reference, p.payment_status AS status,
+           p.review_note AS note, p.reviewed_by AS reviewedBy, p.reviewed_at AS reviewedAt
+    FROM student_payments p JOIN students st USING (student_id)` +
+    (student ? " WHERE p.student_id = ?" : "") + " ORDER BY p.payment_date DESC", student ? [id] : []);
+  const studentInvoices = faculty || !schema.invoices ? [] : await query(connection, `
+    SELECT invoice_id AS id, student_id AS studentId, invoice_description AS description,
+           amount, invoice_status AS status
+    FROM student_invoices` + (student ? " WHERE student_id = ?" : "") + " ORDER BY invoice_id", student ? [id] : []);
+  const facultyPayments = student ? [] : await query(connection, `
+    SELECT faculty_payment_id AS id, faculty_id AS facultyId, payment_month AS month, payment_type AS type,
+           basic_amount AS basic, allowance, deduction, payment_date AS date, payment_method AS method,
+           transaction_reference AS reference, payment_status AS status
+    FROM faculty_payments` + (faculty ? " WHERE faculty_id = ?" : "") + " ORDER BY payment_month DESC", faculty ? [id] : []);
+  const history = student ? [] : await query(connection, `
+    SELECT h.activity_id AS id, h.source AS actorRole, h.actor_id AS actorId, h.actor_name AS actorName,
+           h.section_id AS section, h.activity_type AS action, h.target_type AS targetType,
+           h.target_id AS targetId, h.activity_timestamp AS timestamp, h.change_details AS details
+    FROM activity_history h` + (faculty
+      ? " JOIN sections s ON h.section_id = s.section_id WHERE s.faculty_id = ? AND h.source IN ('Faculty', 'Admin') AND h.target_type = 'Section' AND h.activity_type IN ('Attendance saved', 'Grade draft saved', 'Grades published')"
+      : "") + " ORDER BY h.activity_id DESC LIMIT 500", faculty ? [id] : []);
+
+  return {
+    version: 2,
+    advisorRules,
+    students,
+    faculty: facultyRows,
+    courses: courses.map(course => ({ ...course, credits: course.credits === null ? null : Number(course.credits) })),
+    sections: sections.map(section => ({
+      ...section, active: Boolean(section.active), enrolled: Number(section.enrolled),
+      academicLocked: Boolean(section.academicLocked),
+      credits: section.credits === null ? null : Number(section.credits),
+    })),
+    enrollments,
+    attendance: records(marks, "id", "marks", "mark", row => ({ date: row.date })),
+    draftGrades: records(draft, "sectionId", "grades", "grade"),
+    publishedGrades: records(published, "sectionId", "grades", "grade", row => ({
+      semester: row.semester, publishedAt: row.publishedAt,
+    })),
+    studentPayments: studentPayments.map(payment => ({ ...payment, amount: Number(payment.amount) })),
+    studentInvoices: studentInvoices.map(invoice => ({ ...invoice, amount: Number(invoice.amount) })),
+    facultyPayments: facultyPayments.map(payment => ({
+      ...payment, basic: Number(payment.basic), allowance: Number(payment.allowance), deduction: Number(payment.deduction),
+    })),
+    activityHistory: history.map(({ details: value, ...entry }) => {
+      const change = details(value);
+      return { ...entry, previousValue: change.previousValue, newValue: change.newValue, note: change.note,
+        timestamp: entry.timestamp.replace(" ", "T") + "Z" };
+    }),
+  };
+}
+
+module.exports = { loadPortal, query };

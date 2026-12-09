@@ -3,56 +3,23 @@ import { useState } from "react";
 import { usePortal } from "../context/usePortal.js";
 import { getStudentGrades, getEnrolledSections } from "../services/portalSelectors.js";
 
-const demoCourses = [
-  {
-    code: "CSE225",
-    title: "Data Structures and Algorithms",
-    credits: 3,
-    prerequisites: ["CSE115"],
-    reason: "Builds foundational algorithm and data structure skills.",
-  },
-  {
-    code: "CSE273",
-    title: "Introduction to Theory of Computation",
-    credits: 3,
-    prerequisites: ["CSE173"],
-    reason: "Develops knowledge of automata and formal languages.",
-  },
-  {
-    code: "CSE327",
-    title: "Software Engineering",
-    credits: 3,
-    prerequisites: ["CSE225"],
-    reason: "Introduces software development processes and teamwork.",
-  },
-  {
-    code: "CSE331",
-    title: "Computer Organization and Architecture",
-    credits: 3,
-    prerequisites: ["CSE225"],
-    reason: "Builds understanding of computer hardware and architecture.",
-  },
-];
-
-
-
 export default function CourseAdvisor() {
   const { data, role, actor, selectedStudentId } = usePortal();
   const id = role === "Admin" ? selectedStudentId : actor.id;
   const enrolled = getEnrolledSections(data, id).map(s => s.code);
-  const [completedCourses, setCompletedCourses] = useState(() => getStudentGrades(data,id).filter(g => g.grade !== "F").map(g => g.code));
-  const candidates = data.courses.map(c => ({ ...c, ...demoCourses.find(d => d.code === c.code),
-    title: c.title, credits: c.credits, prerequisites: demoCourses.find(d => d.code === c.code)?.prerequisites || [],
-    knownRules: demoCourses.some(d => d.code === c.code), reason: demoCourses.find(d => d.code === c.code)?.reason || "Prerequisite rules not available." }));
+  const [overrides, setOverrides] = useState({});
+  const graded = getStudentGrades(data, id).filter(grade => grade.grade !== "F").map(grade => grade.code);
+  const completedCourses = [...new Set([...graded, ...Object.keys(overrides)])].filter(code => overrides[code] ?? graded.includes(code));
+  const candidates = data.courses.map(course => {
+    const rules = data.advisorRules.filter(rule => rule.code === course.code);
+    return { ...course, prerequisites: rules.map(rule => rule.prerequisite),
+      knownRules: rules.length > 0, reason: rules[0]?.reason || "Prerequisite rules unavailable." };
+  });
 
   const [recommendations, setRecommendations] = useState(null);
 
   const toggleCompletedCourse = (code) => {
-    setCompletedCourses((current) =>
-      current.includes(code)
-        ? current.filter((item) => item !== code)
-        : [...current, code]
-    );
+    setOverrides(current => ({ ...current, [code]: !completedCourses.includes(code) }));
     setRecommendations(null);
   };
 
@@ -211,7 +178,7 @@ export default function CourseAdvisor() {
                     {course.alreadyCompleted
                       ? "This course is already marked as completed."
                       : course.eligible
-                        ? "All listed prerequisites are satisfied. This course is eligible under the demo prerequisite rules."
+                        ? "All listed prerequisites are satisfied. This course is eligible under the configured prerequisite rules."
                         : !course.knownRules ? "Prerequisite rules unavailable." : enrolled.includes(course.code) ? "Already enrolled." : `Missing prerequisite(s): ${course.missingPrerequisites.join(", ")}.`}
                   </p>
                 </div>
@@ -222,11 +189,7 @@ export default function CourseAdvisor() {
       )}
 
       <p className="text-xs text-slate-500">
-        Demo rule-based advisor: recommendations are based
-        only on the sample prerequisite data and selected
-        completion records. They do not verify actual
-        university policies, course offerings, timetable
-        conflicts, or credit limits.
+        Recommendations use the configured prerequisite rules and your selected completion records.
       </p>
     </div>
   );

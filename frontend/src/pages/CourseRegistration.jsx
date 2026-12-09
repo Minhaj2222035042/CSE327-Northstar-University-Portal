@@ -1,61 +1,22 @@
 
-import { useEffect, useState } from "react";
-
-const API_URL =
-  import.meta.env.VITE_API_BASE_URL || "http://localhost:4000";
-
-// Temporary demo student ID
-const STUDENT_ID = "2026004";
+import { useState } from "react";
+import { usePortal } from "../context/usePortal.js";
 
 export default function CourseRegistration() {
-  const [sections, setSections] = useState([]);
+  const { data, selectedStudentId, commitChange } = usePortal();
+  const sections = (data?.sections || []).filter(section => section.active).map(section => ({
+    ...section,
+    faculty: data.faculty.find(person => person.id === section.facultyId)?.name,
+    seats: section.academicLocked ? 0 : Math.max(0, section.capacity - section.enrolled),
+  }));
   const [selectedSections, setSelectedSections] = useState([]);
   const [search, setSearch] = useState("");
 
-  const [loading, setLoading] = useState(true);
+  const loading = data === null;
   const [saving, setSaving] = useState(false);
 
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-
-  // Load sections from MySQL
-  async function loadSections() {
-    try {
-      setLoading(true);
-      setError("");
-
-      const response = await fetch(`${API_URL}/api/sections`);
-      const result = await response.json();
-
-      if (!response.ok || !result.success) {
-        throw new Error(result.message || "Unable to load courses.");
-      }
-
-      const formattedSections = result.sections.map((course) => ({
-        id: course.section_id,
-        code: course.course_code,
-        title: course.course_title,
-        section: course.section_number,
-        faculty: course.faculty_name,
-        schedule: course.schedule_text,
-        room: course.room,
-        seats: Number(course.available_seats),
-        credits: Number(course.credits),
-      }));
-
-      setSections(formattedSections);
-
-    } catch (err) {
-      setError(err.message);
-
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    loadSections();
-  }, []);
 
   // Select or remove a course
   function toggleSection(sectionId) {
@@ -83,32 +44,10 @@ export default function CourseRegistration() {
       setError("");
       setSuccess("");
 
-      const response = await fetch(
-        `${API_URL}/api/registrations`,
-        {
-          method: "POST",
-
-          headers: {
-            "Content-Type": "application/json",
-          },
-
-          body: JSON.stringify({
-            studentId: STUDENT_ID,
-            sectionIds: selectedSections,
-          }),
-        }
-      );
-
-      const result = await response.json();
-
-      if (!response.ok || !result.success) {
-        throw new Error(result.message || "Registration failed.");
-      }
+      const result = await commitChange("/registrations", "POST", { studentId: selectedStudentId, sectionIds: selectedSections });
 
       setSuccess(result.message);
       setSelectedSections([]);
-
-      await loadSections();
 
     } catch (err) {
       setError(err.message);
@@ -143,7 +82,7 @@ export default function CourseRegistration() {
         </p>
 
         <p className="text-sm mt-2">
-          Student ID: {STUDENT_ID}
+          Student ID: {selectedStudentId}
         </p>
       </div>
 

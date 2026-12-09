@@ -1,13 +1,16 @@
 import { useState } from "react";
 
 import { usePortal } from "../context/usePortal.js";
-import { saveSection as persistSection, assignFaculty, reviewPayment } from "../services/adminService.js";
+import AdminRecords from "./AdminRecords.jsx";
 
 const blank = {
   code: "",
   title: "",
   section: "",
   capacity: "30",
+  schedule: "",
+  room: "",
+  semester: "",
 };
 
 const tabs = [
@@ -15,6 +18,11 @@ const tabs = [
   "Sections",
   "Faculty Assignment",
   "Payment Verification",
+  "Students",
+  "Faculty",
+  "Courses",
+  "Enrollments",
+  "Faculty Payments",
 ];
 
 const card =
@@ -32,11 +40,9 @@ const money = (value) =>
 export default function AdminPortal() {
   const [tab, setTab] = useState("Dashboard");
 
-  const { data: shared, actor, commitChange } = usePortal();
-  const teachers = shared.faculty.map(f => f.name);
+  const { data: shared, commitChange } = usePortal();
   const data = {
     sections: shared.sections.map(s => ({ ...s, active: s.active !== false,
-      enrolled: shared.enrollments.filter(e => e.sectionId === s.id).length,
       teacher: shared.faculty.find(f => f.id === s.facultyId)?.name || "" })),
     payments: shared.studentPayments,
     history: shared.activityHistory.map(h => ({ ...h, action: h.action || h.kind,
@@ -51,58 +57,54 @@ export default function AdminPortal() {
   const [error, setError] = useState(false);
   const [review, setReview] = useState(null);
   const [note, setNote] = useState("");
+  const [pending, setPending] = useState(false);
 
   function fail(text) {
     setError(true);
     setMessage(text);
   }
 
-  function apply(permission, updater, action, targetType, targetId, previousValue, newValue, note = "") {
+  async function apply(path, method, payload) {
+    if (pending) return false;
+    setPending(true);
     try {
-      commitChange(permission, updater, { action, targetType, targetId, previousValue, newValue, note });
-      setError(false); setMessage("Saved to shared portal records."); return true;
-    } catch (e) { fail(e.message); return false; }
+      await commitChange(path, method, payload);
+      setError(false);
+      setMessage("Saved to portal records.");
+      return true;
+    } catch (failure) {
+      fail(failure.message);
+      return false;
+    } finally {
+      setPending(false);
+    }
   }
 
-  function saveSection(event) {
+  async function saveSection(event) {
     event.preventDefault();
-    const old = shared.sections.find(s => s.id === editing);
-    try {
-      const next = persistSection(shared, { ...form, id: editing || undefined });
-      const record = editing ? next.sections.find(s => s.id === editing) : next.sections.at(-1);
-      if (apply("admin.manageSections", current => {
-        const result = persistSection(current, { ...form, id: editing || undefined });
-        if (!editing) result.sections[result.sections.length - 1].id = record.id;
-        return result;
-      }, editing ? "Section updated" : "Section created", "Section", record.id, old || null, record)) {
-        setEditing(null); setForm(blank);
-      }
-    } catch (e) { fail(e.message); }
+    if (await apply("/admin/sections", "POST", { ...form, id: editing || undefined })) {
+      setEditing(null);
+      setForm(blank);
+    }
   }
 
-  function assignTeacher(section, teacher) {
+  function assignTeacher(section, id) {
     if (!section.active) return fail("Restore this section before assigning faculty.");
-    const id = shared.faculty.find(f => f.name === teacher)?.id || null;
-    if (teacher && !id) return fail("Unknown faculty.");
-    if (id === section.facultyId) return;
-    apply("admin.assignFaculty", current => assignFaculty(current, section.id, id),
-      "Faculty assignment changed", "Section", section.id, section.facultyId, id);
+    if (id === (section.facultyId || "")) return;
+    void apply(`/admin/sections/${encodeURIComponent(section.id)}`, "PATCH", { facultyId: id || null });
   }
 
   function toggleSection(section) {
     if (section.active && !window.confirm("Archive this section? Existing enrollments are retained.")) return;
-    apply("admin.manageSections", current => ({ ...current, sections: current.sections.map(s =>
-      s.id === section.id ? { ...s, active: !section.active } : s) }),
-      section.active ? "Section archived" : "Section restored", "Section", section.id, section.active, !section.active);
+    void apply(`/admin/sections/${encodeURIComponent(section.id)}`, "PATCH", { active: !section.active });
   }
 
-  function confirmPayment() {
-    const payment = data.payments.find(p => p.id === review?.id);
-    if (!payment) return fail("Payment not found.");
-    if (apply(review.status === "Verified" ? "admin.verifyPayments" : "admin.rejectPayments",
-      current => reviewPayment(current, payment.id, review.status, note, actor),
-      "Payment " + review.status.toLowerCase(), "Payment", payment.id, payment.status, review.status, note.trim())) {
-      setReview(null); setNote("");
+  async function confirmPayment() {
+    if (!review) return;
+    const { id, status } = review;
+    if (await apply(`/admin/student-payments/${encodeURIComponent(id)}`, "PATCH", { status, note })) {
+      setReview(null);
+      setNote("");
     }
   }
 
@@ -122,7 +124,7 @@ export default function AdminPortal() {
         .includes(search)
   );
 
-  const pending = data.payments.filter(
+  const pendingPayments = data.payments.filter(
     (p) => p.status === "Pending"
   );
 
@@ -134,7 +136,7 @@ export default function AdminPortal() {
     <div className="space-y-6">
       <section className="rounded-2xl bg-gradient-to-r from-slate-950 to-cyan-900 p-7 text-white">
         <p className="text-sm text-cyan-300">
-          ADMIN WORKSPACE · FALL 2026
+          ADMIN WORKSPACE
         </p>
 
         <h2 className="mt-2 text-3xl font-bold">{tab}</h2>
@@ -145,8 +147,7 @@ export default function AdminPortal() {
       </section>
 
       <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-        Local demo with fictional records. Admin changes are shared with Student and Faculty pages in this browser. No real payment, authentication or server authorization is
-        connected.
+        Saved changes appear in the corresponding Student and Faculty portals.
       </p>
 
       <nav
@@ -203,7 +204,7 @@ export default function AdminPortal() {
                   (s) => s.active && !s.teacher
                 ).length,
               ],
-              ["Pending payments", pending.length],
+              ["Pending payments", pendingPayments.length],
               ["Verified amount", money(verifiedAmount)],
             ].map(([label, value]) => (
               <div className={card} key={label}>
@@ -244,6 +245,8 @@ export default function AdminPortal() {
         </>
       )}
 
+      {tabs.indexOf(tab) >= 4 && <AdminRecords key={tab} tab={tab} apply={apply} pending={pending} />}
+
       {tab === "Sections" && (
         <form className={card} onSubmit={saveSection}>
           <h3 className="mb-4 text-lg font-bold">
@@ -256,6 +259,9 @@ export default function AdminPortal() {
               ["title", "Course title"],
               ["section", "Section"],
               ["capacity", "Capacity"],
+              ["schedule", "Schedule"],
+              ["room", "Room"],
+              ["semester", "Semester"],
             ].map(([key, label]) => (
               <label
                 key={key}
@@ -264,7 +270,7 @@ export default function AdminPortal() {
                 {label}
                 <input
                   className={input}
-                  required
+                  required={["code", "title", "section", "capacity"].includes(key)}
                   type={key === "capacity" ? "number" : "text"}
                   min={key === "capacity" ? 1 : undefined}
                   step={key === "capacity" ? 1 : undefined}
@@ -281,7 +287,7 @@ export default function AdminPortal() {
           </div>
 
           <div className="mt-4 flex gap-3">
-            <button className={button} type="submit">
+            <button className={button} type="submit" disabled={pending}>
               Save section
             </button>
 
@@ -301,7 +307,7 @@ export default function AdminPortal() {
         </form>
       )}
 
-      {tab !== "Dashboard" && (
+      {tabs.indexOf(tab) > 0 && tabs.indexOf(tab) < 4 && (
         <label className={`${card} grid gap-2 text-sm`}>
           Search{" "}
           {tab === "Payment Verification"
@@ -341,16 +347,16 @@ export default function AdminPortal() {
                   Assigned faculty
                   <select
                     className={input}
-                    value={section.teacher}
-                    disabled={!section.active}
+                    value={section.facultyId || ""}
+                    disabled={pending || !section.active}
                     onChange={(event) =>
                       assignTeacher(section, event.target.value)
                     }
                   >
                     <option value="">Unassigned</option>
-                    {teachers.map((teacher) => (
-                      <option key={teacher} value={teacher}>
-                        {teacher}
+                    {shared.faculty.map((teacher) => (
+                      <option key={teacher.id} value={teacher.id}>
+                        {teacher.name} ({teacher.id})
                       </option>
                     ))}
                   </select>
@@ -367,6 +373,9 @@ export default function AdminPortal() {
                         title: section.title,
                         section: section.section,
                         capacity: String(section.capacity),
+                        schedule: section.schedule || "",
+                        room: section.room || "",
+                        semester: section.semester || "",
                       });
                       setMessage("");
                     }}
@@ -480,7 +489,7 @@ export default function AdminPortal() {
                         </div>
                       ) : (
                         <span className="text-xs text-slate-500">
-                          {payment.note || "Seeded demo record"}
+                          {payment.note || "Reviewed"}
                         </span>
                       )}
                     </td>
@@ -516,6 +525,7 @@ export default function AdminPortal() {
                 <button
                   type="button"
                   className={button}
+                  disabled={pending}
                   onClick={confirmPayment}
                 >
                   Confirm review

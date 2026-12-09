@@ -1,17 +1,13 @@
 import { useState } from "react";
 import { usePortal } from "../context/usePortal.js";
 
-import {
-  registerCourse,
-  dropCourse,
-} from "../services/registrationService.js";
-
 export default function SharedRegistration({ studentId }) {
   const { data, actor, commitChange } = usePortal();
 
   const [query, setQuery] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState(false);
+  const [pending, setPending] = useState(false);
 
   const student = data.students.find(s => s.id === studentId);
 
@@ -21,24 +17,15 @@ export default function SharedRegistration({ studentId }) {
       .includes(query.toLowerCase())
   );
 
-  function changeEnrollment(section, dropping) {
+  async function changeEnrollment(section, dropping) {
+    if (pending || (dropping && !window.confirm("Drop this course?"))) return;
+    setPending(true);
     try {
-      if (dropping && !window.confirm("Drop this course?")) return;
-
-      commitChange(
-        dropping ? "student.dropCourse" : "student.registration",
-        current => dropping
-          ? dropCourse(current, studentId, section.id)
-          : registerCourse(current, studentId, section.id),
-        {
-          action: dropping ? "Course dropped" : "Course registered",
-          targetType: "Enrollment",
-          targetId: `${section.id}:${studentId}`,
-          previousValue: dropping ? { studentId, sectionId: section.id } : null,
-          newValue: dropping ? null : { studentId, sectionId: section.id },
-          note: `Student context: ${studentId}`,
-        }
-      );
+      if (dropping) {
+        await commitChange(`/registrations/${encodeURIComponent(section.id)}/drop`, "PATCH", { studentId });
+      } else {
+        await commitChange("/registrations", "POST", { studentId, sectionIds: [section.id] });
+      }
 
       setError(false);
       setMessage(dropping
@@ -47,13 +34,15 @@ export default function SharedRegistration({ studentId }) {
     } catch (e) {
       setError(true);
       setMessage(e.message);
+    } finally {
+      setPending(false);
     }
   }
 
   return (
     <div className="space-y-6">
       <section className="rounded-2xl bg-gradient-to-r from-slate-950 to-cyan-900 p-7 text-white">
-        <p className="text-sm text-cyan-300">FALL 2026</p>
+        <p className="text-sm text-cyan-300">STUDENT REGISTRATION</p>
         <h2 className="mt-2 text-3xl font-bold">Course Registration</h2>
         <p className="mt-2">{student?.name} - {studentId}</p>
         <p className="mt-2 text-sm">Acting user: {actor.name}</p>
@@ -86,13 +75,10 @@ export default function SharedRegistration({ studentId }) {
             e => e.studentId === studentId
           );
 
-          const academicLocked =
-            data.publishedGrades.some(g => g.sectionId === section.id) ||
-            data.draftGrades.some(g => g.sectionId === section.id) ||
-            data.attendance.some(a => a.sectionId === section.id);
+          const academicLocked = section.academicLocked;
 
           const seats = Math.max(
-            0, section.capacity - enrolled.length
+            0, section.capacity - section.enrolled
           );
 
           return (
@@ -120,7 +106,7 @@ export default function SharedRegistration({ studentId }) {
               </p>
 
               <button
-                disabled={academicLocked || (!registered && seats === 0)}
+                disabled={pending || academicLocked || (!registered && seats === 0)}
                 onClick={() => changeEnrollment(section, registered)}
                 className={`mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-white disabled:opacity-40 ${
                   registered ? "bg-red-600" : "bg-cyan-600"
