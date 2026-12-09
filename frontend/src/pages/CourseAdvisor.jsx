@@ -10,21 +10,20 @@ export default function CourseAdvisor() {
   const [overrides, setOverrides] = useState({});
   const graded = getStudentGrades(data, id).filter(grade => grade.grade !== "F").map(grade => grade.code);
   const completedCourses = [...new Set([...graded, ...Object.keys(overrides)])].filter(code => overrides[code] ?? graded.includes(code));
-  const candidates = data.courses.map(course => {
+  const candidates = data.courses.filter(course => course.active).map(course => {
     const rules = data.advisorRules.filter(rule => rule.code === course.code);
     return { ...course, prerequisites: rules.map(rule => rule.prerequisite),
       knownRules: rules.length > 0, reason: rules[0]?.reason || "Prerequisite rules unavailable." };
   });
 
-  const [recommendations, setRecommendations] = useState(null);
+  const [showRecommendations, setShowRecommendations] = useState(false);
 
   const toggleCompletedCourse = (code) => {
     setOverrides(current => ({ ...current, [code]: !completedCourses.includes(code) }));
-    setRecommendations(null);
+    setShowRecommendations(false);
   };
 
-  const generateRecommendations = () => {
-    const results = candidates.map((course) => {
+  const recommendations = showRecommendations ? candidates.map((course) => {
       const missingPrerequisites = course.prerequisites.filter(
         (code) => !completedCourses.includes(code)
       );
@@ -37,10 +36,7 @@ export default function CourseAdvisor() {
         alreadyCompleted,
         missingPrerequisites,
       };
-    });
-
-    setRecommendations(results);
-  };
+    }) : null;
 
   return (
     <div className="space-y-6">
@@ -84,7 +80,7 @@ export default function CourseAdvisor() {
 
         <button
           type="button"
-          onClick={generateRecommendations}
+          onClick={() => setShowRecommendations(true)}
           className="mt-6 rounded-xl bg-cyan-500 px-6 py-3 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400"
         >
           Generate Recommendations

@@ -20,7 +20,7 @@ npm.cmd --prefix frontend run dev -- --host localhost --strictPort
 
 Open the portal at <http://localhost:5173>. Check the API at <http://localhost:4000/> and its database connection at <http://localhost:4000/api/health>.
 
-The dashboards work with the existing XAMPP schema. The [database upgrade](DATABASE_SETUP.md) enables course drops that preserve enrollment history, section terms, invoice records, and advisor prerequisites. See [demo credentials](DEMO_LOGIN.md) and the [test report](TEST_REPORT.md).
+The dashboards work with the existing XAMPP schema. The [database upgrades](DATABASE_SETUP.md) enable course drops that preserve enrollment history, section terms, invoice records, advisor prerequisites and course-wide availability. See the [feature audit](DATABASE_INTEGRATION_AUDIT.md), [API contract](API_DOCUMENTATION.md), [database schema](DATABASE_SCHEMA.md), [demo credentials](DEMO_LOGIN.md) and [test report](TEST_REPORT.md).
 
 ## Checks
 

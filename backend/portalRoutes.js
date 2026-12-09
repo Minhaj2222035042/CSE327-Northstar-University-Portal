@@ -1,4 +1,4 @@
-const { randomUUID } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
 const router = require("express").Router();
 const db = require("./config/db");
 const { requireSession } = require("./authRoutes");
@@ -79,22 +79,15 @@ function mutation(handler) {
 }
 
 router.get("/sections", async (req, res) => {
-  const [upgrade] = await query(db, `
-    SELECT 1 FROM information_schema.COLUMNS
-    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'enrollments' AND COLUMN_NAME = 'dropped_at'`);
-  if (!upgrade) {
-    const sections = await query(db, `
-      SELECT v.*, c.credits FROM v_section_enrollment v
-      JOIN courses c USING (course_code) WHERE v.is_active = 1`);
-    return res.json({ success: true, sections: sections.map(section => ({
-      ...section, enrolled_count: Number(section.enrolled_count), available_seats: Number(section.available_seats),
-    })) });
-  }
+  const schema = await portalSchema(db);
+  const count = schema.enrollmentDrops
+    ? "(SELECT COUNT(*) FROM enrollments e WHERE e.section_id = v.section_id AND e.dropped_at IS NULL)"
+    : "v.enrolled_count";
   const sections = await query(db, `
     SELECT v.section_id, v.course_code, v.course_title, v.section_number, v.capacity,
-           (SELECT COUNT(*) FROM enrollments e WHERE e.section_id = v.section_id AND e.dropped_at IS NULL) AS enrolled_count,
+           ${count} AS enrolled_count,
            v.faculty_name, v.schedule_text, v.room, v.is_active, c.credits
-    FROM v_section_enrollment v JOIN courses c USING (course_code) WHERE v.is_active = 1`);
+    FROM v_section_enrollment v JOIN courses c USING (course_code) WHERE v.is_active = 1${schema.courseAvailability ? " AND c.is_active = 1" : ""}`);
   res.json({ success: true, sections: sections.map(section => ({
     ...section, enrolled_count: Number(section.enrolled_count),
     available_seats: Math.max(0, section.capacity - Number(section.enrolled_count)),
@@ -114,19 +107,19 @@ router.post("/registrations", requireSession, mutation(async (connection, req) =
   requireCondition(Array.isArray(sectionIds) && sectionIds.length > 0 && sectionIds.length <= 30,
     "Select between 1 and 30 sections.");
   const ids = [...new Set(sectionIds.map(id => text(id, 40, "section ID")))].sort();
-  const { enrollmentDrops } = await portalSchema(connection);
+  const schema = await portalSchema(connection);
   const canonicalId = await lockStudent(connection, studentId);
-  for (const id of ids) await changeEnrollment(connection, req.user, canonicalId, id, false, enrollmentDrops);
+  for (const id of ids) await changeEnrollment(connection, req.user, canonicalId, id, false, schema);
   return { message: "Registration saved successfully.", registeredSections: ids };
 }));
 
 router.patch("/registrations/:sectionId/drop", requireSession, mutation(async (connection, req) => {
   const studentId = text(req.body?.studentId ?? req.user.id, 20, "student ID");
   authorize(req.user, "Student", studentId);
-  const { enrollmentDrops } = await portalSchema(connection);
-  requireCondition(enrollmentDrops, "Course drops require the Northstar database upgrade. Contact the portal administrator.", 409);
+  const schema = await portalSchema(connection);
+  requireCondition(schema.enrollmentDrops, "Course drops require the Northstar database upgrade. Contact the portal administrator.", 409);
   const canonicalId = await lockStudent(connection, studentId);
-  await changeEnrollment(connection, req.user, canonicalId, text(req.params.sectionId, 40, "section ID"), true, enrollmentDrops);
+  await changeEnrollment(connection, req.user, canonicalId, text(req.params.sectionId, 40, "section ID"), true, schema);
 }));
 
 async function lockStudent(connection, id) {
@@ -135,7 +128,7 @@ async function lockStudent(connection, id) {
   return student.student_id;
 }
 
-async function changeEnrollment(connection, user, studentId, id, dropping, enrollmentDrops) {
+async function changeEnrollment(connection, user, studentId, id, dropping, { enrollmentDrops, courseAvailability }) {
   const section = await sectionForUpdate(connection, id);
   id = section.section_id;
   const state = await academicState(connection, id);
@@ -149,6 +142,11 @@ async function changeEnrollment(connection, user, studentId, id, dropping, enrol
     await query(connection, "UPDATE enrollments SET dropped_at = UTC_TIMESTAMP() WHERE student_id = ? AND section_id = ?", [studentId, id]);
   } else {
     requireCondition(section.is_active, "Section is unavailable.", 409);
+    if (courseAvailability) {
+      const [course] = await query(connection,
+        "SELECT is_active FROM courses WHERE course_code = ? LOCK IN SHARE MODE", [section.course_code]);
+      requireCondition(course?.is_active, "This course is unavailable for registration.", 409);
+    }
     requireCondition(!prior || prior.dropped_at, "Student is already enrolled.", 409);
     const active = enrollmentDrops ? " AND e.dropped_at IS NULL" : "";
     const [duplicate] = await query(connection, `
@@ -227,12 +225,12 @@ router.put("/sections/:sectionId/grades", requireSession, mutation(async (connec
   const before = await query(connection, "SELECT student_id, grade FROM draft_grades WHERE section_id = ?", [id]);
   const previous = Object.fromEntries(before.map(row => [row.student_id, row.grade]));
   const values = new Map(entries);
-  for (const student of students) {
+  for (const [student, grade] of values) {
     await query(connection, `INSERT INTO draft_grades (section_id, student_id, grade) VALUES (?, ?, ?)
-      ON DUPLICATE KEY UPDATE grade = VALUES(grade)`, [id, student, values.get(student) || null]);
+      ON DUPLICATE KEY UPDATE grade = VALUES(grade)`, [id, student, grade || null]);
     if (publish) {
       await query(connection, `INSERT INTO published_grades (section_id, student_id, grade, semester, published_at)
-        VALUES (?, ?, ?, ?, UTC_TIMESTAMP())`, [id, student, values.get(student), section.semester ?? null]);
+        VALUES (?, ?, ?, ?, UTC_TIMESTAMP())`, [id, student, grade, section.semester ?? null]);
     }
   }
   await audit(connection, req.user, {
@@ -335,6 +333,35 @@ const directories = {
   faculty: { table: "faculty", key: "faculty_id", role: "Faculty" },
 };
 
+function contact(value, kind) {
+  const normalized = text(value, kind === "email" ? 150 : 30, kind, true);
+  const pattern = kind === "email" ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/ : /^[+0-9(). -]+$/;
+  requireCondition(!normalized || (pattern.test(normalized) && (kind === "email" || /\d/.test(normalized))), `Enter a valid ${kind}.`);
+  return normalized || null;
+}
+
+function checkEditMode(mode, current) {
+  requireCondition(mode === undefined || ["create", "update"].includes(mode), "Choose a valid save operation.");
+  requireCondition(mode !== "create" || !current, "That ID already exists. Select the record to edit it.", 409);
+  requireCondition(mode !== "update" || current, "Record not found.", 404);
+}
+
+router.patch("/profiles/me", requireSession, mutation(async (connection, req) => {
+  requireCondition(["Student", "Faculty"].includes(req.user.role), "Permission denied.", 403);
+  const { table, key, role: type } = directories[req.user.role === "Student" ? "students" : "faculty"];
+  const body = req.body || {};
+  const fields = Object.keys(body);
+  requireCondition(fields.length && fields.every(field => ["email", "phone"].includes(field)),
+    "Only your email and phone can be changed here.");
+  const [profile] = await query(connection, `SELECT email, phone FROM ${table} WHERE ${key} = ? FOR UPDATE`, [req.user.id]);
+  requireCondition(profile, "University profile not found.", 404);
+  const updated = { ...profile };
+  for (const field of fields) updated[field] = contact(body[field], field);
+  await query(connection, `UPDATE ${table} SET email = ?, phone = ? WHERE ${key} = ?`,
+    [updated.email, updated.phone, req.user.id]);
+  await audit(connection, req.user, { action: "Contact profile updated", type, id: req.user.id, newValue: fields });
+}));
+
 router.put("/admin/directory/:directory/:id", requireSession, mutation(async (connection, req) => {
   authorize(req.user, "Admin");
   const directory = req.params.directory;
@@ -343,11 +370,12 @@ router.put("/admin/directory/:directory/:id", requireSession, mutation(async (co
   const id = text(req.params.id, 20, "university ID");
   const body = req.body || {};
   const name = text(body.name, 120, "name");
-  const email = text(body.email ?? "", 150, "email", true) || null;
-  const phone = text(body.phone ?? "", 30, "phone", true) || null;
+  const email = contact(body.email ?? "", "email");
+  const phone = contact(body.phone ?? "", "phone");
   const department = text(body.department ?? "", 100, "department", true) || null;
   const designation = type === "Faculty" ? text(body.designation ?? "", 100, "designation", true) || null : null;
   const [old] = await query(connection, `SELECT * FROM ${table} WHERE ${key} = ? FOR UPDATE`, [id]);
+  checkEditMode(body.mode, old);
   const columns = type === "Faculty" ? ", designation" : "";
   const insertValue = type === "Faculty" ? ", ?" : "";
   const assignment = type === "Faculty" ? ", designation = ?" : "";
@@ -366,6 +394,22 @@ router.put("/admin/directory/:directory/:id", requireSession, mutation(async (co
     newValue: { name, department } });
 }));
 
+router.patch("/admin/directory/:directory/:id/account", requireSession, mutation(async (connection, req) => {
+  authorize(req.user, "Admin");
+  requireCondition(Object.hasOwn(directories, req.params.directory), "Directory not found.", 404);
+  const { role } = directories[req.params.directory];
+  const id = text(req.params.id, 20, "university ID");
+  const active = req.body?.active;
+  requireCondition(typeof active === "boolean", "Specify the account status.");
+  const [account] = await query(connection, "SELECT user_id, is_active FROM portal_users WHERE user_id = ? AND role = ? FOR UPDATE", [id, role]);
+  requireCondition(account, "No matching sign-in account exists for this profile.", 404);
+  if (Boolean(account.is_active) === active) return;
+  await query(connection, "UPDATE portal_users SET is_active = ? WHERE user_id = ?", [active, account.user_id]);
+  if (!active) await query(connection, "UPDATE portal_sessions SET expires_at = UTC_TIMESTAMP() WHERE user_id = ? AND expires_at > UTC_TIMESTAMP()", [account.user_id]);
+  await audit(connection, req.user, { action: active ? "Account activated" : "Account deactivated", type: role,
+    id: account.user_id, previousValue: Boolean(account.is_active), newValue: active });
+}));
+
 router.put("/admin/courses/:code", requireSession, mutation(async (connection, req) => {
   authorize(req.user, "Admin");
   const id = text(req.params.code, 20, "course code").toUpperCase();
@@ -374,31 +418,86 @@ router.put("/admin/courses/:code", requireSession, mutation(async (connection, r
   requireCondition(credits === null || (Number.isFinite(credits) && credits >= 0 && credits <= 99.9 &&
     Number.isInteger(credits * 10)), "Credits must be between 0 and 99.9 with at most one decimal place.");
   const [old] = await query(connection, "SELECT * FROM courses WHERE course_code = ? FOR UPDATE", [id]);
+  checkEditMode(req.body.mode, old);
   await query(connection, `INSERT INTO courses (course_code, course_title, credits) VALUES (?, ?, ?)
     ON DUPLICATE KEY UPDATE course_title = VALUES(course_title), credits = VALUES(credits)`, [id, title, credits]);
   await audit(connection, req.user, { action: old ? "Course updated" : "Course created", type: "Course", id,
     previousValue: old, newValue: { title, credits } });
 }));
 
+router.patch("/admin/courses/:code/availability", requireSession, mutation(async (connection, req) => {
+  authorize(req.user, "Admin");
+  const id = text(req.params.code, 20, "course code").toUpperCase();
+  const active = req.body?.active;
+  requireCondition(typeof active === "boolean", "Specify course availability.");
+  const { courseAvailability } = await portalSchema(connection);
+  requireCondition(courseAvailability, "Course availability requires the Northstar Phase 2 database upgrade.", 409);
+  const [old] = await query(connection, "SELECT is_active FROM courses WHERE course_code = ? FOR UPDATE", [id]);
+  requireCondition(old, "Course not found.", 404);
+  if (Boolean(old.is_active) === active) return;
+  await query(connection, "UPDATE courses SET is_active = ? WHERE course_code = ?", [active, id]);
+  await audit(connection, req.user, { action: active ? "Course made available" : "Course closed to registration",
+    type: "Course", id, previousValue: Boolean(old.is_active), newValue: active });
+}));
+
 function amount(value) {
-  requireCondition(/^\d{1,10}(?:\.\d{1,2})?$/.test(String(value)), "Enter a valid payment amount.");
+  requireCondition(["string", "number"].includes(typeof value) && /^\d{1,10}(?:\.\d{1,2})?$/.test(String(value)), "Enter a valid payment amount.");
   return Number(value).toFixed(2);
 }
+
+function paymentDate(date) {
+  const parsed = new Date(`${date}T00:00:00Z`);
+  requireCondition(typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    !Number.isNaN(+parsed) && parsed.toISOString().slice(0, 10) === date && date >= "1000-01-01",
+    "Choose a valid payment date.");
+  return date;
+}
+
+router.post("/students/me/payments", requireSession, mutation(async (connection, req) => {
+  requireCondition(req.user.role === "Student", "Permission denied.", 403);
+  const body = req.body || {};
+  requireCondition(Object.keys(body).every(field => ["date", "amount", "reference"].includes(field)),
+    "Provide only the payment amount, date and transaction reference.");
+  const date = paymentDate(body.date);
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Dhaka" }).format(new Date());
+  requireCondition(date <= today, "Payment date cannot be in the future.");
+  const total = amount(body.amount);
+  requireCondition(Number(total) > 0, "Payment amount must be greater than zero.");
+  const reference = text(body.reference, 100, "transaction reference");
+  requireCondition(/^[A-Za-z0-9][A-Za-z0-9 ./_-]*$/.test(reference), "Enter a valid transaction reference.");
+  // The reference-derived ID makes concurrent claims for the same reference collide on the existing primary key.
+  const id = createHash("sha256").update(reference.toUpperCase()).digest("hex").slice(0, 40);
+  const [duplicate] = await query(connection,
+    "SELECT 1 FROM student_payments WHERE transaction_reference = ? LIMIT 1", [reference]);
+  requireCondition(!duplicate, "This transaction reference has already been submitted.", 409);
+  await query(connection, `
+    INSERT INTO student_payments (payment_id, student_id, amount, payment_date, transaction_reference, payment_status)
+    VALUES (?, ?, ?, ?, ?, 'Pending')`, [id, req.user.id, total, date, reference]);
+  await audit(connection, req.user, { action: "Student payment submitted", type: "Payment", id, newValue: "Pending" });
+  return { paymentId: id };
+}));
 
 router.post("/admin/faculty-payments", requireSession, mutation(async (connection, req) => {
   authorize(req.user, "Admin");
   const { facultyId, month, type, basic, allowance, deduction, method } = req.body || {};
-  const [faculty] = await query(connection, "SELECT 1 FROM faculty WHERE faculty_id = ?", [text(facultyId, 20, "faculty ID")]);
+  const [faculty] = await query(connection, "SELECT faculty_id FROM faculty WHERE faculty_id = ? FOR UPDATE", [text(facultyId, 20, "faculty ID")]);
   requireCondition(faculty, "Faculty not found.", 404);
   requireCondition(typeof month === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(month), "Choose a valid payment month.");
   requireCondition(["Salary", "Honorarium"].includes(type), "Choose a valid payment type.");
   const amounts = [amount(basic), amount(allowance), amount(deduction)];
+  requireCondition(Number(amounts[0]) > 0, "Basic pay must be greater than zero.");
   requireCondition(Math.round(amounts[0] * 100) + Math.round(amounts[1] * 100) >= Math.round(amounts[2] * 100),
     "Deduction cannot exceed the gross amount.");
+  const paymentMethod = text(method ?? "", 60, "payment method", true) || null;
+  const [duplicate] = await query(connection, `SELECT 1 FROM faculty_payments
+    WHERE faculty_id = ? AND payment_month = ? AND payment_type = ?
+      AND (payment_type = 'Salary' OR (basic_amount = ? AND allowance = ? AND deduction = ? AND payment_method <=> ?))
+    LIMIT 1`, [faculty.faculty_id, month, type, ...amounts, paymentMethod]);
+  requireCondition(!duplicate, "A matching faculty payment already exists.", 409);
   const id = randomUUID();
   await query(connection, `INSERT INTO faculty_payments (faculty_payment_id, faculty_id, payment_month, payment_type,
     basic_amount, allowance, deduction, payment_method, payment_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending')`,
-    [id, facultyId, month, type, ...amounts, text(method ?? "", 60, "payment method", true) || null]);
+    [id, faculty.faculty_id, month, type, ...amounts, paymentMethod]);
   await audit(connection, req.user, { action: "Faculty payment created", type: "Faculty Payment", id,
     newValue: { facultyId, month, type, status: "Pending" } });
   return { paymentId: id };
@@ -408,12 +507,18 @@ router.patch("/admin/faculty-payments/:paymentId", requireSession, mutation(asyn
   authorize(req.user, "Admin");
   const id = text(req.params.paymentId, 40, "payment ID");
   const { date, reference } = req.body || {};
-  const parsed = new Date(`${date}T00:00:00Z`);
-  requireCondition(typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
-    !Number.isNaN(+parsed) && parsed.toISOString().slice(0, 10) === date, "Choose a valid payment date.");
+  paymentDate(date);
+  const paymentReference = text(reference, 100, "transaction reference");
+  const [payment] = await query(connection, "SELECT faculty_id FROM faculty_payments WHERE faculty_payment_id = ?", [id]);
+  requireCondition(payment, "Faculty payment not found.", 404);
+  await query(connection, "SELECT faculty_id FROM faculty WHERE faculty_id = ? FOR UPDATE", [payment.faculty_id]);
+  const [duplicate] = await query(connection, `SELECT 1 FROM faculty_payments WHERE faculty_id = ?
+    AND transaction_reference = ? AND payment_status = 'Paid' AND faculty_payment_id <> ? LIMIT 1`,
+    [payment.faculty_id, paymentReference, id]);
+  requireCondition(!duplicate, "That transaction reference has already been recorded for this faculty member.", 409);
   const updated = await query(connection, `UPDATE faculty_payments SET payment_status = 'Paid', payment_date = ?,
     transaction_reference = ? WHERE faculty_payment_id = ? AND payment_status = 'Pending'`,
-    [date, text(reference, 100, "transaction reference"), id]);
+    [date, paymentReference, id]);
   requireCondition(updated.affectedRows === 1, "Only pending faculty payments can be marked paid.", 409);
   await audit(connection, req.user, { action: "Faculty payment marked paid", type: "Faculty Payment", id,
     previousValue: "Pending", newValue: "Paid" });

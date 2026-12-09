@@ -2,6 +2,26 @@
 
 Verified locally in Windows PowerShell with Node.js 26.15.0, npm 11.21.3 and XAMPP MariaDB 10.4.32.
 
+## Phase 2 verification
+
+| Check | Result |
+| --- | --- |
+| Live read-only audit | Verified all three existing password hashes and role-scoped dashboard queries. Observed 4 students, 3 faculty, 2 courses, 2 sections and 7 enrollments. |
+| `node backend/checkIntegration.js --legacy` | Passed all three actor logins and dashboard reads, empty records, missing profile, registration, duplicate registration, drop guard, attendance, partial draft editing, publication and Admin section creation. |
+| `node backend/checkIntegration.js` | Passed both migrations twice, data preservation, seeds twice, role and record isolation, contact edits, account status changes, course availability, one-seat registration contention, drop history, attendance and grades, Student submission and review, payroll duplicate protection, audit and restart persistence. |
+| Production build in headless Edge | Passed all actor logins, refresh and logout, Student contact editing, Student/Faculty/Admin enrollment views, Student payment submission, Admin verification, Student billing refresh, and the course drop disappearing from the schedule. |
+| MySQL unavailable | An isolated backend on an unused MySQL port returned HTTP 503, `ECONNREFUSED` and a diagnostic reference. |
+| Frontend | All 36 tests passed. Lint and production build passed. |
+
+The live database was accessed read-only. Schema imports and seeds ran on disposable databases only. Current live account states and academic and financial records were preserved.
+
+### Phase 2 file inventory
+
+- Existing backend files changed: `backend/authRoutes.js`, `backend/checkIntegration.js`, `backend/portalData.js`, `backend/portalRoutes.js`, `backend/portalSchema.js`, `backend/seedDemo.js`.
+- Existing frontend files changed: `frontend/src/App.jsx`, `frontend/src/pages/AdminPortal.jsx`, `AdminRecords.jsx`, `ClassSchedule.jsx`, `CourseAdvisor.jsx`, `CourseCatalog.jsx`, `FacultyOverview.jsx`, `PortalProfile.jsx`, `SharedBilling.jsx`, `SharedRegistration.jsx`, `StudentAttendance.jsx`, `StudentDashboard.jsx`. Page paths are relative to `frontend/src/pages/`.
+- Existing documentation changed: `README.md`, `DATABASE_SETUP.md`, `DEMO_LOGIN.md`, `TEST_REPORT.md`.
+- New files: `DATABASE_INTEGRATION_AUDIT.md`, `API_DOCUMENTATION.md`, `DATABASE_SCHEMA.md`, `database/northstar_phase2_upgrade.sql`.
+
 ## Dashboard and sign-out recovery
 
 Login succeeded before the dashboard error. The frontend then called `GET /api/portal`, and Express returned HTTP 500 from its generic error handler. A read-only run of the failing queries against `northstar_portal_db` reproduced:

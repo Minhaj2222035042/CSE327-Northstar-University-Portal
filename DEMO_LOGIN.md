@@ -11,3 +11,5 @@ These fictional credentials are for local development. The existing accounts in 
 Use the existing IDs on this local installation. The seeder is available for a separate test database or an approved development setup. It preserves occupied IDs and prints the alternate or numbered IDs it creates.
 
 To sign in, open <http://localhost:5173>, enter the University ID and password, and select the matching role or **Use account role**.
+
+The optional `--phase2` seed creates two Student and two Faculty accounts, the Admin account, and fictional data for registration, drafts, published grades, attendance, payments, invoices and audit history. It prints the actual available IDs. Additional Student and Faculty demo accounts use the password listed for their role. The practice section identified as `NSP2-OPEN` stays free of academic records for registration and drop demonstrations. [Seed and migration commands](DATABASE_SETUP.md)

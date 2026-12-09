@@ -85,6 +85,14 @@ router.post("/login", async (req, res) => {
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
+    const [[active]] = await connection.execute(
+      "SELECT user_id FROM portal_users WHERE user_id = ? AND role = ? AND is_active = 1 FOR UPDATE",
+      [user.id, user.role]
+    );
+    if (!active) {
+      await connection.rollback();
+      return unauthorized(res, "University ID, password or role is incorrect.");
+    }
     await connection.execute(
       "INSERT INTO portal_sessions (token_hash, user_id, expires_at) VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 8 HOUR))",
       [hash(token), user.id]

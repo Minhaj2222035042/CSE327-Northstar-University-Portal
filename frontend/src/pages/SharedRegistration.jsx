@@ -11,8 +11,9 @@ export default function SharedRegistration({ studentId }) {
 
   const student = data.students.find(s => s.id === studentId);
 
+  const registeredIds = new Set(data.enrollments.filter(item => item.studentId === studentId).map(item => item.sectionId));
   const sections = data.sections.filter(s =>
-    s.active !== false &&
+    (registeredIds.has(s.id) || (s.active && s.courseActive)) &&
     `${s.code} ${s.title}`.toLowerCase()
       .includes(query.toLowerCase())
   );
@@ -48,6 +49,10 @@ export default function SharedRegistration({ studentId }) {
         <p className="mt-2 text-sm">Acting user: {actor.name}</p>
       </section>
 
+      {!data.capabilities.enrollmentDrops && registeredIds.size > 0 && (
+        <p className="rounded-xl bg-amber-50 p-4 text-sm">Course drops require the Northstar database upgrade.</p>
+      )}
+
       {message && (
         <p role={error ? "alert" : "status"}
           className={`rounded-xl p-4 ${
@@ -67,13 +72,7 @@ export default function SharedRegistration({ studentId }) {
 
       <section className="grid gap-4 md:grid-cols-2">
         {sections.map(section => {
-          const enrolled = data.enrollments.filter(
-            e => e.sectionId === section.id
-          );
-
-          const registered = enrolled.some(
-            e => e.studentId === studentId
-          );
+          const registered = registeredIds.has(section.id);
 
           const academicLocked = section.academicLocked;
 
@@ -102,11 +101,11 @@ export default function SharedRegistration({ studentId }) {
               </p>
 
               <p className="mt-2 text-sm">
-                Available seats: {seats}
+                Available seats: {seats} of {section.capacity}
               </p>
 
               <button
-                disabled={pending || academicLocked || (!registered && seats === 0)}
+                disabled={pending || academicLocked || (registered ? !data.capabilities.enrollmentDrops : seats === 0)}
                 onClick={() => changeEnrollment(section, registered)}
                 className={`mt-4 rounded-xl px-4 py-2 text-sm font-semibold text-white disabled:opacity-40 ${
                   registered ? "bg-red-600" : "bg-cyan-600"

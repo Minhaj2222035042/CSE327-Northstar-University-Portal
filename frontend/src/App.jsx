@@ -310,6 +310,7 @@ export function PortalApp() {
               onClick={() => {
                 setActivePage(item.label);
                 setSidebarOpen(false);
+                if (item.label !== activePage && !refreshing) void refresh();
               }}
               className={`flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-sm transition ${
                 activePage === item.label

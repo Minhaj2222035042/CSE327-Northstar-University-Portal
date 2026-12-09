@@ -194,6 +194,11 @@ export default function AdminPortal() {
         <>
           <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {[
+              ["Total students", shared.students.length],
+              ["Total faculty", shared.faculty.length],
+              ["Total courses", shared.courses.length],
+              ["Total sections", shared.sections.length],
+              ["Active enrollments", shared.enrollments.length],
               [
                 "Active sections",
                 data.sections.filter((s) => s.active).length,
@@ -220,7 +225,7 @@ export default function AdminPortal() {
 
           <section className={card}>
             <h3 className="text-lg font-bold">
-              Recent admin activity
+              Recent system activity
             </h3>
 
             {!data.history.length && (

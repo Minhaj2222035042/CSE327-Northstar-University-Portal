@@ -37,7 +37,7 @@ node backend/checkIntegration.js
 node backend/checkIntegration.js --legacy
 ```
 
-The script copies schema definitions into a new `northstar_test_*` database and exercises the actual HTTP APIs with fictional data. The default run applies the upgrade twice and verifies preservation. Run `--legacy` while the source is still on the pre-upgrade schema to verify the original database layout. Each run prints the test database name and leaves it available for inspection.
+The script copies schema definitions into a new `northstar_test_*` database and exercises HTTP APIs with fictional data. The default run applies both migrations twice, verifies preservation, and seeds the practice dataset twice. Run `--legacy` while the source is still on the pre-upgrade schema to verify the original database layout. Each run prints the test database name and leaves it available for inspection.
 
 ## Apply the upgrade after approval
 
@@ -53,12 +53,14 @@ $northstarBackup = Join-Path $env:TEMP ('northstar-' + (Get-Date -Format 'yyyyMM
 & $northstarDump --no-defaults --protocol=TCP --host=localhost --port=3306 --user=root --single-transaction $northstarDatabase "--result-file=$northstarBackup"
 if ($LASTEXITCODE -ne 0) { throw 'Backup failed. Stop before importing the migration.' }
 
-Get-Content -Raw database/northstar_upgrade.sql |
-  & $northstarMysql --no-defaults --protocol=TCP --host=localhost --port=3306 --user=root "--database=$northstarDatabase"
-if ($LASTEXITCODE -ne 0) { throw 'Migration failed. Review the SQL error before continuing.' }
+foreach ($northstarMigration in @('database/northstar_upgrade.sql', 'database/northstar_phase2_upgrade.sql')) {
+  Get-Content -Raw $northstarMigration |
+    & $northstarMysql --no-defaults --protocol=TCP --host=localhost --port=3306 --user=root "--database=$northstarDatabase"
+  if ($LASTEXITCODE -ne 0) { throw "Migration failed: $northstarMigration" }
+}
 ```
 
-The migration adds account and session tables where needed, audit fields, a course term field, advisor rules, an invoice table, and the enrollment drop marker and index. Existing academic and financial rows are preserved. Dropping a course in the app marks the enrollment inactive and releases the seat. The enrollment can be restored before academic records lock the section.
+The first migration adds account and session tables where needed, audit fields, a course term field, advisor rules, an invoice table, and the enrollment drop marker and index. Phase 2 adds course-wide availability and two payment lookup indexes. Existing academic and financial rows are preserved. Dropping a course marks the enrollment inactive and releases the seat. The enrollment can be restored before academic records lock the section.
 
 Demo account creation is separate from the migration. After approving those inserts on the target database, run the seed command. It reads its connection settings from `backend/.env` and verifies the database name against the explicit argument.
 
@@ -67,3 +69,12 @@ node backend/seedDemo.js northstar_portal_db
 ```
 
 The command prints the actual IDs it created or reused. Restart the backend after changing environment settings. Start the frontend and sign in using [DEMO_LOGIN.md](DEMO_LOGIN.md).
+
+Use the expanded practice seed on a migrated test database. Replace the sample value with the disposable schema you intend to populate.
+
+```powershell
+$northstarDemoTarget = 'northstar_test_example'
+$env:DB_NAME = $northstarDemoTarget
+try { node backend/seedDemo.js $northstarDemoTarget --phase2 }
+finally { Remove-Item Env:DB_NAME -ErrorAction SilentlyContinue }
+```

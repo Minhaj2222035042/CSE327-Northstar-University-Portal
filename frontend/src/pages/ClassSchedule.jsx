@@ -49,9 +49,12 @@ export default function ClassSchedule() {
         days,
         time: section.time || schedule || "TBA",
         room: section.room || "TBA",
+        facultyName: data.faculty.find(person => person.id === section.facultyId)?.name || "TBA",
         color: "bg-cyan-50 border-cyan-200 text-cyan-900",
       };
     });
+  const displayDays = [...weekdays, ...["Friday", "Saturday"].filter(day => sampleClasses.some(course => course.days.includes(day)))];
+  const unscheduled = sampleClasses.filter(course => course.days.length === 0);
   const terms = [...new Set(sampleClasses.map(section => section.semester).filter(Boolean))];
   const semester = terms.length ? terms.join(", ") : "Unspecified";
   const totalSessions = sampleClasses.reduce(
@@ -67,6 +70,7 @@ export default function ClassSchedule() {
       "Days",
       "Time",
       "Room",
+      "Faculty",
     ];
 
     const rows = sampleClasses.map((course) => [
@@ -76,12 +80,17 @@ export default function ClassSchedule() {
       course.days.join(" & "),
       course.time,
       course.room,
+      course.facultyName,
     ]);
 
     const csv = [header, ...rows]
       .map((row) =>
         row
-          .map((value) => `"${String(value).replace(/"/g, '""')}"`)
+          .map((value) => {
+            const cell = String(value);
+            const safe = /^[=+@\-\t\r\n]/.test(cell) ? "'" + cell : cell;
+            return `"${safe.replace(/"/g, '""')}"`;
+          })
           .join(",")
       )
       .join("\r\n");
@@ -164,7 +173,7 @@ export default function ClassSchedule() {
         </div>
 
         <div className="grid gap-4 lg:grid-cols-5">
-          {weekdays.map((day) => {
+          {displayDays.map((day) => {
             const dayClasses = sampleClasses.filter((course) =>
               course.days.includes(day)
             );
@@ -186,7 +195,7 @@ export default function ClassSchedule() {
                   ) : (
                     dayClasses.map((course) => (
                       <div
-                        key={`${day}-${course.code}`}
+                        key={`${day}-${course.id}`}
                         className={`rounded-xl border p-3 ${course.color}`}
                       >
                         <p className="text-sm font-bold">
@@ -204,6 +213,7 @@ export default function ClassSchedule() {
                         <p className="mt-1 text-xs">
                           Room: {course.room}
                         </p>
+                        <p className="mt-1 text-xs">Faculty: {course.facultyName}</p>
                       </div>
                     ))
                   )}
@@ -214,10 +224,14 @@ export default function ClassSchedule() {
         </div>
       </section>
 
-      <p className="text-xs text-slate-500">
-        Shared enrollment timetable — course times and rooms are sample
-        information. The downloaded CSV reflects your enrolled sections.
-      </p>
+      {unscheduled.length > 0 && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-6">
+          <h3 className="font-semibold">Sections without a scheduled day</h3>
+          <ul className="mt-3 space-y-2 text-sm">
+            {unscheduled.map(course => <li key={course.id}>{course.code} · {course.time} · {course.room} · {course.facultyName}</li>)}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

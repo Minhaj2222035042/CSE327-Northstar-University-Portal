@@ -82,6 +82,7 @@ export default function StudentAttendance({ liveRecords = [] }) {
           Recorded sessions. Late is counted separately.
         </p>
 
+        {totalClasses === 0 && <p className="mt-4 text-sm text-slate-500">No attendance has been recorded yet.</p>}
         <div className="mt-6 grid gap-5 md:grid-cols-2">
           {attendanceRecords.map((course) => {
             const percentage =
@@ -100,7 +101,7 @@ export default function StudentAttendance({ liveRecords = [] }) {
 
             return (
               <article
-                key={course.code}
+                key={course.id}
                 className="rounded-xl border border-slate-200 p-5"
               >
                 <div className="flex items-start justify-between gap-3">
@@ -119,7 +120,7 @@ export default function StudentAttendance({ liveRecords = [] }) {
                   </div>
 
                   <span className="text-xl font-bold text-slate-900">
-                    {percentage.toFixed(1)}%
+                    {course.total ? `${percentage.toFixed(1)}%` : "No marks"}
                   </span>
                 </div>
 

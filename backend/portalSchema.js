@@ -4,7 +4,8 @@ async function portalSchema(connection) {
     FROM information_schema.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE() AND (
       (TABLE_NAME = 'enrollments' AND COLUMN_NAME = 'dropped_at') OR
-      (TABLE_NAME = 'sections' AND COLUMN_NAME = 'semester')
+      (TABLE_NAME = 'sections' AND COLUMN_NAME = 'semester') OR
+      (TABLE_NAME = 'courses' AND COLUMN_NAME = 'is_active')
     )
     UNION ALL
     SELECT TABLE_NAME AS feature
@@ -14,6 +15,7 @@ async function portalSchema(connection) {
   const available = new Set(rows.map(row => row.feature));
   return {
     enrollmentDrops: available.has("dropped_at"),
+    courseAvailability: available.has("is_active"),
     sectionTerms: available.has("semester"),
     advisorRules: available.has("advisor_rules"),
     invoices: available.has("student_invoices"),
