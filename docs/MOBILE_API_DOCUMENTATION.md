@@ -1,6 +1,6 @@
 # Mobile API
 
-Set the mobile base URL to the Express API root including `/api`. The app sends JSON and supplies `Authorization: Bearer <token>` on authenticated requests. The web portal uses its existing HTTP-only cookie. Both session variants use the same MySQL table, account checks, expiry and revocation. Stored hashes are transport-specific. Auth and personalized responses use `Cache-Control: no-store`.
+Set the mobile base URL to the Express backend. The app adds `/api` when your configured URL omits it. The app sends JSON and supplies `Authorization: Bearer <token>` on authenticated requests. The web portal uses its existing HTTP-only cookie. Both session variants use the same MySQL table, account checks, expiry and revocation. Stored hashes are transport-specific. Auth and personalized responses use `Cache-Control: no-store`.
 
 | Method and path | Input | Success response |
 | --- | --- | --- |

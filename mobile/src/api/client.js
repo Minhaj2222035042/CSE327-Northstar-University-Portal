@@ -16,13 +16,14 @@ export function createClient({ baseUrl, development, timeout = 10000, transport 
     } catch {
       throw new ApiError('Set EXPO_PUBLIC_API_URL to the portal API address. Release builds require HTTPS.');
     }
+    const apiBase = /\/api$/i.test(base) ? base : `${base}/api`;
     const controller = new AbortController();
     const cancel = () => controller.abort();
     signal?.addEventListener('abort', cancel, { once: true });
     if (signal?.aborted) cancel();
     const timer = setTimeout(cancel, timeout);
     try {
-      const response = await transport(`${base}${path}`, {
+      const response = await transport(`${apiBase}${path}`, {
         method,
         signal: controller.signal,
         credentials: 'omit',

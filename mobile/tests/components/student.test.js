@@ -5,9 +5,10 @@ import { request } from '../../src/api/client';
 import { SessionProvider, useSession } from '../../src/auth/SessionContext';
 import Login from '../../src/screens/Login';
 import Schedule from '../../src/screens/Schedule';
-import { Attendance, Grades } from '../../src/screens/Records';
+import { Attendance, Billing, Grades, Profile } from '../../src/screens/Records';
+import Home from '../../src/screens/Home';
 import { Explanation } from '../../src/screens/Advisor';
-import { SectionDetails } from '../../src/screens/Courses';
+import { Catalog, CourseDetails, SectionDetails } from '../../src/screens/Courses';
 import { usePortal } from '../../src/hooks/useResource';
 import { Routes } from '../../src/navigation/App';
 
@@ -31,6 +32,7 @@ jest.mock('@react-navigation/native-stack', () => ({
   }),
 }));
 jest.mock('@react-navigation/bottom-tabs', () => ({ createBottomTabNavigator: () => ({}) }));
+jest.mock('@expo/vector-icons/MaterialIcons', () => () => null);
 
 const token = 'a'.repeat(64);
 configure({ asyncUtilTimeout: 8000 });
@@ -39,10 +41,17 @@ const section = {
   id: 'SEC', code: 'QA101', title: 'Fixture Course', section: '2', credits: 3,
   schedule: 'Tue 10:00–11:30', room: '201', facultyId: 'F001', capacity: 10, enrolled: 1,
   active: true, courseActive: true, semester: 'Fall',
+  meetings: [{ day: 'tue', start: 600, end: 690 }],
 };
 const data = {
   sections: [section], enrollments: [{ studentId: user.id, sectionId: section.id }],
-  faculty: [{ id: 'F001', name: 'Fixture Faculty' }], capabilities: { enrollmentDrops: true },
+  faculty: [{ id: 'F001', name: 'Fixture Faculty', department: 'Engineering' }],
+  students: [{ ...user, department: 'Engineering' }],
+  capabilities: { enrollmentDrops: true, invoices: true },
+  courses: [{ code: section.code, title: section.title, credits: section.credits }],
+  advisorRules: [{ code: section.code, prerequisite: 'QA100' }],
+  studentPayments: [{ id: 'pay', date: '2026-12-01', status: 'Verified', amount: 500 }],
+  studentInvoices: [{ id: 'fee', description: 'Term tuition', status: 'Pending', amount: 900 }],
   attendance: [{ sectionId: section.id, date: '2026-12-01', marks: { [user.id]: 'Present' } }],
   publishedGrades: [{ sectionId: section.id, semester: 'Fall', grades: { [user.id]: 'A' } }],
   gradePoints: { A: 4 }, academicSummaries: [
@@ -101,6 +110,14 @@ test('restoration gates routes and an expired session returns to login', async (
 test('section cards and schedule render live section details; drop requires confirmation', async () => {
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   render(<StudentScreen><Schedule /></StudentScreen>);
+  expect(await screen.findByText('10:00 AM – 11:30 AM')).toBeTruthy();
+  expect(screen.getByText('Fixture Faculty')).toBeTruthy();
+  fireEvent.press(screen.getByText('Daily'));
+  fireEvent.press(screen.getByLabelText('Monday'));
+  expect(screen.getByText('No class times listed for Monday.')).toBeTruthy();
+  fireEvent.press(screen.getByLabelText('Tuesday'));
+  expect(screen.getByText('10:00 AM – 11:30 AM')).toBeTruthy();
+  fireEvent.press(screen.getByText('Registered'));
   expect(await screen.findByText('QA101 · Section 2')).toBeTruthy();
   expect(screen.getByText(/Room 201/)).toBeTruthy();
   fireEvent.press(screen.getByLabelText('Drop QA101'));
@@ -126,6 +143,7 @@ test('records show history, published grades and GPA, with a retry on resource e
   const first = render(<StudentScreen><Attendance /><Grades /></StudentScreen>);
   expect(await screen.findByText('2026-12-01 · Present')).toBeTruthy();
   expect(screen.getByText('100.0%')).toBeTruthy();
+  expect(screen.getByRole('progressbar', { name: 'Attendance' })).toBeTruthy();
   expect(screen.getByText('Cumulative GPA 4.00')).toBeTruthy();
   expect(screen.getByText(/A \(4.0 points\)/)).toBeTruthy();
   first.unmount();
@@ -137,6 +155,56 @@ test('records show history, published grades and GPA, with a retry on resource e
   second.rerender(<StudentScreen><Attendance /></StudentScreen>);
   fireEvent.press(screen.getByText('Retry'));
   expect(refresh).toHaveBeenCalled();
+});
+
+test('home and billing show backend totals, published progress and recorded registrations', async () => {
+  const navigation = { navigate: jest.fn() };
+  const first = render(<StudentScreen><Home navigation={navigation} /></StudentScreen>);
+  expect(await screen.findByText('Fixture Student')).toBeTruthy();
+  expect(screen.getByText('Semester · Fall')).toBeTruthy();
+  expect(screen.getByText('Completed credits')).toBeTruthy();
+  expect(screen.getByText('QA101 · Fixture Course · Section 2')).toBeTruthy();
+  fireEvent.press(screen.getByText('View timetable'));
+  expect(navigation.navigate).toHaveBeenCalledWith('Schedule');
+  first.unmount();
+  render(<StudentScreen><Billing /></StudentScreen>);
+  expect(await screen.findByText('Total payable')).toBeTruthy();
+  expect(screen.getByText(/Verified · BDT/)).toBeTruthy();
+  expect(screen.getByText(/Term tuition.*Pending/)).toBeTruthy();
+});
+
+test('catalog searches by title, filters teaching department, and opens course details', async () => {
+  const navigation = { navigate: jest.fn() };
+  const first = render(<StudentScreen><Catalog navigation={navigation} /></StudentScreen>);
+  expect(await screen.findByText('Fixture Course')).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText('Search course code or title'), 'absent');
+  expect(screen.getByText('No courses match your search and filters.')).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText('Search course code or title'), 'fixture');
+  fireEvent.press(screen.getByText('Show filters'));
+  fireEvent.changeText(screen.getByLabelText('Teaching department'), 'engineering');
+  fireEvent.press(screen.getByLabelText('Details for QA101'));
+  expect(navigation.navigate).toHaveBeenCalledWith('CourseDetails', { code: 'QA101' });
+  first.unmount();
+  render(<StudentScreen><CourseDetails navigation={navigation} route={{ params: { code: 'QA101' } }} /></StudentScreen>);
+  expect(await screen.findByText('QA100')).toBeTruthy();
+});
+
+test('session recovery retries a connection loss and profile logout removes the secure token', async () => {
+  request.mockRejectedValueOnce(new Error('Portal offline'));
+  const first = render(<SessionProvider><Login /></SessionProvider>);
+  expect(await screen.findByText('Portal offline')).toBeTruthy();
+  fireEvent.press(screen.getByText('Retry'));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
+  first.unmount();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  render(<StudentScreen><Profile /></StudentScreen>);
+  expect(await screen.findByText('Fixture Student')).toBeTruthy();
+  fireEvent.press(screen.getByText('Sign out'));
+  await act(async () => { await alert.mock.calls[0][2][1].onPress(); });
+  expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith('northstar.student.session');
+  expect(request).toHaveBeenCalledWith('/auth/logout', { token, method: 'POST' });
+  expect(screen.queryByText('Fixture Student')).toBeNull();
 });
 
 test('advisor displays rejection explanations and omits registration for an ineligible section', () => {

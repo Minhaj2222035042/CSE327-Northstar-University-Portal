@@ -19,13 +19,23 @@ export const styles = StyleSheet.create({
   disabled: { opacity: 0.55 },
   input: { minHeight: 48, borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 12, backgroundColor: colors.white, color: colors.navy },
   row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  metric: { flexGrow: 1, flexBasis: 130, padding: 12, borderRadius: 12, backgroundColor: colors.background, gap: 4 },
+  segment: { flexGrow: 1, minHeight: 48 },
 });
 
-export function Button({ label, onPress, disabled, secondary, selected, accessibilityLabel }) {
+export function Button({ label, onPress, disabled, secondary, selected, accessibilityLabel, stretch }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled: Boolean(disabled), selected }}
-    disabled={disabled} onPress={onPress} style={[styles.button, secondary && styles.secondary, disabled && styles.disabled]}>
+    disabled={disabled} onPress={onPress} style={[styles.button, secondary && styles.secondary, disabled && styles.disabled, stretch && styles.segment]}>
     <Text style={{ fontWeight: '700', color: secondary ? colors.teal : colors.white }}>{label}</Text>
   </Pressable>;
+}
+
+export function Metric({ label, value }) {
+  return <View style={styles.metric}>
+    <Text style={styles.body}>{label}</Text>
+    <Text style={styles.heading}>{value}</Text>
+  </View>;
 }
 
 export function Card({ children }) {

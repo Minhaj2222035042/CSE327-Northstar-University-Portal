@@ -2,7 +2,8 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { createClient } = require('../../src/api/client.js');
 const { studentSession, validateCredentials } = require('../../src/auth/validation.js');
-const { studentAttendance, attendancePercent, publishedGrades, nextClass } = require('../../src/utils/portal.js');
+const { studentAttendance, attendancePercent, campusWeekday, formatMeetingTime, publishedGrades,
+  tuitionSummary, upcomingClasses, weeklyTimetable } = require('../../src/utils/portal.js');
 
 test('login validates credentials and mobile navigation only accepts a Student session', () => {
   assert.match(validateCredentials(' ', 'abc'), /Student ID/);
@@ -29,6 +30,13 @@ test('API client serializes bearer requests and returns backend errors and deadl
   assert.equal(sent.headers.Authorization, 'Bearer fake');
   assert.equal(sent.credentials, 'omit');
   assert.deepEqual(JSON.parse(sent.body), { sectionIds: ['1'] });
+  for (const baseUrl of ['http://10.0.2.2:4000', 'http://10.0.2.2:4000/api']) {
+    const client = createClient({ baseUrl, development: true, transport: async url => {
+      assert.equal(url, 'http://10.0.2.2:4000/api/portal');
+      return { ok: true, json: async () => ({ success: true }) };
+    } });
+    await client('/portal');
+  }
   await assert.rejects(createClient({ baseUrl: 'http://10.0.2.2:4000/api' })('/portal'), /require HTTPS/);
   const offline = createClient({ baseUrl: 'http://10.0.2.2:4000/api', development: true, transport: async () => { throw new Error(); } });
   await assert.rejects(offline('/portal'), /Unable to reach/);
@@ -57,5 +65,29 @@ test('selectors follow web attendance and published grades and find the next cam
   assert.equal(attendance.late, 1);
   assert.equal(publishedGrades(data, 'student')[0].points, 4);
   assert.deepEqual(publishedGrades(data, 'other'), []);
-  assert.equal(nextClass([section], new Date('2026-12-14T04:00:00Z')), section);
+  assert.equal(upcomingClasses([section], new Date('2026-12-14T04:00:00Z'))[0].section, section);
+});
+
+test('timetable sorts each day, keeps missing meeting times separate, and uses the campus day', () => {
+  const morning = { id: 'early', code: 'QA101', active: true, meetings: [{ day: 'mon', start: 540, end: 540 }] };
+  const afternoon = { id: 'late', code: 'QA102', active: true, meetings: [{ day: 'mon', start: 780, end: 840 }] };
+  const unknown = { id: 'tba', code: 'QA103', active: true, meetings: [] };
+  const archived = { ...morning, id: 'archived', active: false };
+  const sections = [afternoon, unknown, archived, morning];
+  const { days, unscheduled } = weeklyTimetable(sections);
+  assert.deepEqual(days.find(day => day.id === 'mon').meetings.map(item => item.section.id), ['early', 'late']);
+  assert.deepEqual(unscheduled, [unknown]);
+  assert.equal(campusWeekday(new Date('2026-12-13T19:00:00Z')), 'mon');
+  assert.deepEqual(upcomingClasses(sections, new Date('2026-12-14T05:00:00Z')).map(item => item.section.id), ['late', 'early']);
+  assert.equal(formatMeetingTime(afternoon.meetings[0]), '1:00 PM – 2:00 PM');
+  assert.equal(formatMeetingTime(morning.meetings[0]), '9:00 AM');
+});
+
+test('tuition totals follow invoice status and include only verified payments', () => {
+  const data = { capabilities: { invoices: true },
+    studentInvoices: [{ status: 'Paid', amount: 500 }, { status: 'Pending', amount: 300 }],
+    studentPayments: [{ status: 'Pending', amount: 200 }, { status: 'Rejected', amount: 100 }, { status: 'Verified', amount: 400 }],
+  };
+  assert.deepEqual(tuitionSummary(data), { payable: 800, paid: 400, outstanding: 300 });
+  assert.deepEqual(tuitionSummary({ ...data, capabilities: { invoices: false } }), { payable: null, paid: 400, outstanding: null });
 });
