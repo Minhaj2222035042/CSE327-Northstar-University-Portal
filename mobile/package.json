@@ -10,10 +10,12 @@
     "test:unit": "node --test tests/unit/*.test.cjs"
   },
   "dependencies": {
+    "@expo/vector-icons": "^15.0.2",
     "@react-navigation/bottom-tabs": "^7.22.1",
     "@react-navigation/native": "^7.5.3",
     "@react-navigation/native-stack": "^7.21.2",
     "expo": "56.0.24",
+    "expo-font": "~56.0.7",
     "expo-secure-store": "~56.0.4",
     "expo-splash-screen": "~56.0.16",
     "react": "19.2.3",

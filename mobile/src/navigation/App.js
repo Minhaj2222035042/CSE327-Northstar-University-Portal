@@ -2,6 +2,7 @@ import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StatusBar } from 'react-native';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SessionProvider, useSession } from '../auth/SessionContext';
 import { colors } from '../components/ui';
@@ -15,15 +16,16 @@ import Advisor from '../screens/Advisor';
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
 const theme = { ...DefaultTheme, colors: { ...DefaultTheme.colors, primary: colors.teal, background: colors.background } };
+const tabIcons = { Home: 'home', Courses: 'school', Schedule: 'calendar-today', Records: 'description', Profile: 'person-outline' };
 
 function Tabs() {
-  return <Tab.Navigator backBehavior="history" screenOptions={{
+  return <Tab.Navigator backBehavior="history" screenOptions={({ route }) => ({
     tabBarActiveTintColor: colors.teal,
     tabBarInactiveTintColor: colors.muted,
-    tabBarShowIcon: false,
-    tabBarLabelStyle: { fontSize: 12, fontWeight: '700', marginBottom: 8 },
+    tabBarIcon: ({ color, size }) => <MaterialIcons name={tabIcons[route.name]} color={color} size={size} />,
+    tabBarLabelStyle: { fontSize: 12, fontWeight: '700' },
     headerTintColor: colors.navy,
-  }}>
+  })}>
     <Tab.Screen name="Home" component={Home} options={{ title: 'Northstar University', tabBarLabel: 'Home' }} />
     <Tab.Screen name="Courses" component={Catalog} />
     <Tab.Screen name="Schedule" component={Schedule} />

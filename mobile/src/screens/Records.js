@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Alert, Text } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { useSession } from '../auth/SessionContext';
-import { Button, Card, Message, Page, styles } from '../components/ui';
+import { Button, Card, colors, Message, Metric, Page, styles } from '../components/ui';
 import { usePortal } from '../hooks/useResource';
-import { attendancePercent, publishedGrades, studentAttendance } from '../utils/portal';
+import { attendancePercent, formatTuition, publishedGrades, studentAttendance, tuitionSummary } from '../utils/portal';
 
 export function Records({ navigation }) {
   return <Page>
@@ -21,13 +21,26 @@ export function Attendance() {
     {resource.data && !rows.length && <Message text="No registered courses have attendance to display." />}
     {rows.map(({ section, sessions, present, late, absent }) => <Card key={section.id}>
       <Text accessibilityRole="header" style={styles.heading}>{section.code} · {section.title}</Text>
-      <Text style={styles.label}>{attendancePercent(present, sessions.length)}</Text>
-      <Text style={styles.body}>{sessions.length} recorded · {present} present · {late} late · {absent} absent</Text>
+      <AttendanceProgress present={present} total={sessions.length} />
+      <Text style={styles.body}>{sessions.length} classes · {present} present · {late} late · {absent} missed</Text>
       {sessions.map((meeting, index) => <Text key={`${meeting.date}:${index}`} style={styles.body}>
         {meeting.date} · {meeting.status}
       </Text>)}
     </Card>)}
   </Page>;
+}
+
+function AttendanceProgress({ present, total }) {
+  if (!total) return <Text style={styles.body}>No marks</Text>;
+  const percent = (present / total) * 100;
+  const color = percent >= 90 ? '#047857' : percent >= 75 ? '#92400e' : colors.danger;
+  return <>
+    <Text style={[styles.label, { color }]}>{attendancePercent(present, total)}</Text>
+    <View accessible accessibilityRole="progressbar" accessibilityLabel="Attendance"
+      accessibilityValue={{ min: 0, max: 100, now: Math.round(percent) }} style={recordStyles.progress}>
+      <View style={[recordStyles.fill, { backgroundColor: color, width: `${percent}%` }]} />
+    </View>
+  </>;
 }
 
 export function Grades() {
@@ -56,26 +69,28 @@ export function Grades() {
   </Page>;
 }
 
-const currency = new Intl.NumberFormat('en-BD', { style: 'currency', currency: 'BDT', currencyDisplay: 'code' });
-
 export function Billing() {
   const resource = usePortal();
   const data = resource.data;
   const payments = data?.studentPayments || [];
   const invoices = data?.studentInvoices || [];
-  const balance = invoices.filter(row => row.status === 'Pending').reduce((sum, row) => sum + row.amount, 0);
+  const totals = data ? tuitionSummary(data) : null;
   return <Page resource={resource}>
     {data && <>
       <Card>
-        <Text style={styles.heading}>Tuition fee ledger</Text>
-        <Text style={styles.body}>Outstanding balance {data.capabilities.invoices ? currency.format(balance) : 'Unavailable'}</Text>
-        {invoices.map(row => <Text key={row.id} style={styles.body}>{row.description} · {currency.format(row.amount)} · {row.status}</Text>)}
+        <Text accessibilityRole="header" style={styles.heading}>Tuition fee ledger</Text>
+        <View style={styles.metrics}>
+          <Metric label="Total payable" value={formatTuition(totals.payable)} />
+          <Metric label="Verified payments" value={formatTuition(totals.paid)} />
+          <Metric label="Outstanding balance" value={formatTuition(totals.outstanding)} />
+        </View>
+        {invoices.map(row => <Text key={row.id} style={styles.body}>{row.description} · {formatTuition(row.amount)} · {row.status}</Text>)}
         {data.capabilities.invoices && !invoices.length && <Text style={styles.body}>No invoices on file.</Text>}
       </Card>
       <Text accessibilityRole="header" style={styles.heading}>Payment history</Text>
       {!payments.length && <Message text="No payments on file." />}
       {payments.map(row => <Card key={row.id}>
-        <Text style={styles.label}>{row.status} · {currency.format(row.amount)}</Text>
+        <Text style={styles.label}>{row.status} · {formatTuition(row.amount)}</Text>
         <Text style={styles.body}>{row.date}{row.reference ? ` · ${row.reference}` : ''}</Text>
         {row.note && <Text style={styles.body}>{row.note}</Text>}
       </Card>)}
@@ -89,6 +104,8 @@ export function Profile() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const profile = resource.data?.students.find(row => row.id === user.id);
+  const name = profile?.name || user.name || user.id;
+  const initials = name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase();
   function confirmLogout() {
     Alert.alert('Sign out?', 'You will need your Student ID and password to sign in again.', [
       { text: 'Cancel', style: 'cancel' },
@@ -103,8 +120,15 @@ export function Profile() {
   }
   return <Page resource={resource}>
     <Card>
-      <Text style={styles.heading}>{profile?.name || user.name}</Text>
-      <Text style={styles.label}>{user.id}</Text>
+      <View style={styles.row}>
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={recordStyles.avatar}>
+          <Text style={recordStyles.initials}>{initials}</Text>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text accessibilityRole="header" style={styles.heading}>{name}</Text>
+          <Text style={styles.label}>{user.id}</Text>
+        </View>
+      </View>
       {profile?.department && <Text style={styles.body}>{profile.department}</Text>}
       {profile?.email && <Text style={styles.body}>{profile.email}</Text>}
       {profile?.phone && <Text style={styles.body}>{profile.phone}</Text>}
@@ -113,3 +137,10 @@ export function Profile() {
     <Button label={busy ? 'Signing out…' : 'Sign out'} onPress={confirmLogout} disabled={busy} secondary />
   </Page>;
 }
+
+const recordStyles = StyleSheet.create({
+  progress: { height: 8, borderRadius: 4, backgroundColor: colors.border, overflow: 'hidden' },
+  fill: { height: '100%' },
+  avatar: { width: 64, height: 64, borderRadius: 32, backgroundColor: colors.teal, justifyContent: 'center', alignItems: 'center' },
+  initials: { color: colors.white, fontSize: 22, fontWeight: '700' },
+});

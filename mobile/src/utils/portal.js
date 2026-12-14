@@ -25,17 +25,64 @@ export function publishedGrades(data, studentId) {
   });
 }
 
-export function nextClass(sections, now = new Date()) {
+export const weekdays = [
+  { id: 'sun', label: 'Sunday' }, { id: 'mon', label: 'Monday' }, { id: 'tue', label: 'Tuesday' },
+  { id: 'wed', label: 'Wednesday' }, { id: 'thu', label: 'Thursday' }, { id: 'fri', label: 'Friday' },
+  { id: 'sat', label: 'Saturday' },
+];
+
+function campusTime(now) {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Asia/Dhaka', weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23',
   }).formatToParts(now);
   const part = type => parts.find(item => item.type === type)?.value;
-  const weekdays = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-  const day = weekdays.indexOf(part('weekday')?.toLowerCase());
-  const minute = Number(part('hour')) * 60 + Number(part('minute'));
-  return sections.filter(section => section.active).flatMap(section => (section.meetings || []).map(meeting => {
-    const offset = (weekdays.indexOf(meeting.day) - day + 7) % 7;
-    const delay = offset * 1440 + meeting.start - minute;
-    return { section, delay: delay < 0 ? delay + 10080 : delay };
-  })).sort((first, second) => first.delay - second.delay)[0]?.section;
+  return { day: part('weekday')?.toLowerCase(), minute: Number(part('hour')) * 60 + Number(part('minute')) };
 }
+
+export const campusWeekday = (now = new Date()) => campusTime(now).day;
+
+export function weeklyTimetable(sections) {
+  const active = sections.filter(section => section.active);
+  const entries = active.flatMap(section => (section.meetings || []).map(meeting => ({ ...meeting, section })));
+  const days = weekdays.map(day => ({
+    ...day,
+    meetings: entries.filter(meeting => meeting.day === day.id)
+      .sort((first, second) => first.start - second.start || first.section.code.localeCompare(second.section.code)),
+  }));
+  return { days, unscheduled: active.filter(section => !section.meetings?.length) };
+}
+
+export function upcomingClasses(sections, now = new Date()) {
+  const current = campusTime(now);
+  const { days } = weeklyTimetable(sections);
+  const today = days.findIndex(day => day.id === current.day);
+  return days.flatMap((day, index) => day.meetings.map(meeting => {
+    const daysAhead = (index - today + 7) % 7;
+    const delay = daysAhead * 1440 + meeting.start - current.minute;
+    return { ...meeting, dayLabel: day.label, minutesUntil: delay < 0 ? delay + 10080 : delay };
+  })).sort((first, second) => first.minutesUntil - second.minutesUntil).slice(0, 3);
+}
+
+function formatClock(minutes) {
+  const hour = Math.floor(minutes / 60);
+  return `${hour % 12 || 12}:${String(minutes % 60).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
+}
+
+export function formatMeetingTime({ start, end }) {
+  return end > start ? `${formatClock(start)} – ${formatClock(end)}` : formatClock(start);
+}
+
+export function tuitionSummary(data) {
+  const invoices = data.studentInvoices ?? [];
+  const payments = data.studentPayments ?? [];
+  const hasLedger = data.capabilities?.invoices;
+  return {
+    payable: hasLedger ? invoices.reduce((sum, invoice) => sum + invoice.amount, 0) : null,
+    paid: payments.filter(payment => payment.status === 'Verified').reduce((sum, payment) => sum + payment.amount, 0),
+    outstanding: hasLedger ? invoices.filter(invoice => invoice.status === 'Pending')
+      .reduce((sum, invoice) => sum + invoice.amount, 0) : null,
+  };
+}
+
+const currency = new Intl.NumberFormat('en-BD', { style: 'currency', currency: 'BDT', currencyDisplay: 'code' });
+export const formatTuition = amount => amount == null ? 'Unavailable' : currency.format(amount);
