@@ -1,13 +1,11 @@
-# Demonstration logins
+﻿# Demonstration logins
 
-These fictional credentials are for local development. The existing accounts in `northstar_portal_db` are active, and all three passwords matched their stored scrypt hashes in a read-only check. The Student and Faculty accounts are linked to profiles with the same University IDs.
+These accounts are fictional and are included in [northstar_complete_setup.sql](database/northstar_complete_setup.sql). The official IDs are verified by the isolated HTTP integration suite.
 
-| Role | Existing ID verified in `northstar_portal_db` | Alternate ID verified in an upgraded test database | Password |
-| --- | --- | --- | --- |
-| Student | `2026001` | `2026001-DEMO` | `Student@123` |
-| Faculty | `F001` | `F001-DEMO` | `Faculty@123` |
-| Admin | `A001` | `A001-DEMO` | `Admin@123` |
+| Role | Official University ID | Demo password |
+| --- | --- | --- |
+| Student | `2026001` | `Student@123` |
+| Faculty | `F001` | `Faculty@123` |
+| Admin | `A001` | `Admin@123` |
 
-Use the existing IDs on this local installation. The seeder is available for a separate test database or an approved development setup. It preserves occupied IDs and prints the alternate or numbered IDs it creates.
-
-To sign in, open <http://localhost:5173>, enter the University ID and password, and select the matching role or **Use account role**.
+For the web portal, open <http://localhost:5173> and select the matching role or **Use account role**. The Android app accepts the Student account. The isolated browser suite additionally creates separate fictional practice accounts and records for mutable registration and grading scenarios. An import into an existing database preserves existing account credentials. [Setup and import](DATABASE_SETUP.md)

@@ -51,6 +51,9 @@ export default function FacultyOverview({ page, facultyId }) {
         <p className="mt-2 text-sm text-slate-300">
           Faculty ID: {facultyId}
         </p>
+        {(faculty?.department || faculty?.designation) && (
+          <p className="mt-2 text-sm text-slate-300">{[faculty.department, faculty.designation].filter(Boolean).join(" · ")}</p>
+        )}
       </section>
 
       <section className="grid gap-4 sm:grid-cols-3">

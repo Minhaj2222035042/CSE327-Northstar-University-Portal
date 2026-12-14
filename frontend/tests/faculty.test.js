@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from "vitest";
 import assert from 'node:assert/strict';
 import { emptyRecords, saveAttendance, saveGrades, studentAttendance, studentGrades, sections } from '../src/services/faculty.js';
 const id = sections[0].id;

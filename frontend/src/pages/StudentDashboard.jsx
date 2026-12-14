@@ -1,5 +1,5 @@
 import { usePortal } from "../context/usePortal.js";
-import { getEnrolledSections } from "../services/portalSelectors.js";
+import { getEnrolledSections, getStudentAttendance, getStudentGrades } from "../services/portalSelectors.js";
 
 export default function StudentDashboard() {
   const { data, role, actor, selectedStudentId } = usePortal();
@@ -10,7 +10,20 @@ export default function StudentDashboard() {
     status: s.active === false ? "Archived section" : "Enrolled" }));
   const terms = [...new Set(courses.map(course => course.semester).filter(Boolean))];
   const semester = terms.length ? terms.join(", ") : "Unspecified";
+  const attendance = getStudentAttendance(data, id);
+  const marked = attendance.reduce((sum, course) => sum + course.total, 0);
+  const present = attendance.reduce((sum, course) => sum + course.present, 0);
+  const published = getStudentGrades(data, id);
+  const verified = data.studentPayments.filter(payment => payment.studentId === id && payment.status === "Verified")
+    .reduce((sum, payment) => sum + payment.amount, 0);
+  const invoices = data.studentInvoices.filter(invoice => invoice.studentId === id);
+  const outstanding = invoices.filter(invoice => invoice.status === "Pending").reduce((sum, invoice) => sum + invoice.amount, 0);
+  const money = amount => `BDT ${amount.toLocaleString("en-BD")}`;
   const stats = [
+    { label: "Attendance", value: marked ? `${(present / marked * 100).toFixed(1)}%` : "No records", icon: "AT" },
+    { label: "Published Grades", value: published.length, icon: "GS" },
+    { label: "Verified Payments", value: money(verified), icon: "PY" },
+    { label: "Open Invoice Balance", value: invoices.length ? money(outstanding) : "No invoices", icon: "BL" },
     { label: "Enrolled Courses", value: courses.length, icon: "â–¤" },
     { label: "Known Credits", value: courses.reduce((n,s) => n + (Number(s.credits)||0),0), icon: "â—ˆ" },
     { label: "Student ID", value: id, icon: "âœ“" },
@@ -25,6 +38,7 @@ export default function StudentDashboard() {
         <h2 className="mt-2 text-3xl font-bold">
           Welcome, {student?.name || "Student"}!
         </h2>
+        {student?.department && <p className="mt-2 text-sm text-cyan-300">{student.department}</p>}
         <p className="mt-2 text-sm text-slate-300">
           Manage your courses, registration, class schedule,
           and academic progress in one place.
@@ -73,6 +87,7 @@ export default function StudentDashboard() {
                 <th className="px-6 py-4">Course</th>
                 <th className="px-6 py-4">Faculty</th>
                 <th className="px-6 py-4">Credits</th>
+                <th className="px-6 py-4">Schedule</th>
                 <th className="px-6 py-4">Status</th>
               </tr>
             </thead>
@@ -96,6 +111,7 @@ export default function StudentDashboard() {
                   <td className="px-6 py-4">
                     {course.credits ?? "TBA"}
                   </td>
+                  <td className="px-6 py-4">{course.schedule || "TBA"}{course.room ? ` · ${course.room}` : ""}</td>
                   <td className="px-6 py-4">
                     <span className="rounded-full bg-green-100 px-3 py-1 text-xs font-medium text-green-700">
                       {course.status}

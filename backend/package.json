@@ -1,11 +1,26 @@
 {
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "npm run test:unit",
+    "test:unit": "node --test tests/unit/*.test.js",
+    "test:integration": "node checkIntegration.js --reset-test-db",
+    "test:performance": "node checkIntegration.js --reset-test-db --performance",
+    "test:coverage": "c8 --all --include=*.js --include=config/*.js --exclude=checkIntegration.js --reporter=text --reporter=html node --test tests/unit/*.test.js",
+    "test:coverage:integration": "c8 --all --include=*.js --include=config/*.js --exclude=checkIntegration.js --reporter=text --reporter=html --reports-dir=coverage/integration node checkIntegration.js --reset-test-db"
   },
   "dependencies": {
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "mysql2": "^3.26.1"
+  },
+  "devDependencies": {
+    "c8": "^12.0.0"
+  },
+  "overrides": {
+    "test-exclude": {
+      "glob": "15.0.3",
+      "minimatch": "11.0.12"
+    }
   }
 }

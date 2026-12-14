@@ -7,16 +7,18 @@ import { useState } from "react";
 export default function CourseCatalog() {
   const { data } = usePortal();
 
-  const sampleCourses = data.courses.map(course => ({
+  const courses = data.courses.filter(course => course.active).map(course => ({
     ...course,
     credits: course.credits ?? "TBA",
-    department: course.department || "TBA",
+    sections: data.sections.filter(section => section.code === course.code && section.active).map(section => ({
+      ...section, faculty: data.faculty.find(person => person.id === section.facultyId)?.name || "TBA",
+    })),
     prerequisite: data.advisorRules.filter(rule => rule.code === course.code).map(rule => rule.prerequisite).join(", ") || "TBA",
   }));
   const [search, setSearch] = useState("");
 
-  const filteredCourses = sampleCourses.filter((course) =>
-    `${course.code} ${course.title} ${course.department}`
+  const filteredCourses = courses.filter((course) =>
+    `${course.code} ${course.title} ${course.sections.map(section => section.faculty).join(" ")}`
       .toLowerCase()
       .includes(search.toLowerCase())
   );
@@ -48,7 +50,7 @@ export default function CourseCatalog() {
           type="search"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search by course code or title..."
+          placeholder="Search by course code, title or faculty…"
           className="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none transition focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100"
         />
       </section>
@@ -75,21 +77,23 @@ export default function CourseCatalog() {
             <div className="mt-5 space-y-3 border-t border-slate-100 pt-4 text-sm">
               <div className="flex justify-between gap-3">
                 <span className="text-slate-500">
-                  Department
-                </span>
-                <span className="font-semibold">
-                  {course.department}
-                </span>
-              </div>
-
-              <div className="flex justify-between gap-3">
-                <span className="text-slate-500">
                   Prerequisite
                 </span>
                 <span className="font-semibold">
                   {course.prerequisite}
                 </span>
               </div>
+              {course.sections.length ? (
+                <ul className="space-y-2">
+                  {course.sections.map(section => (
+                    <li className="rounded-lg bg-slate-50 p-3" key={section.id}>
+                      <p className="font-semibold">Section {section.section} · {section.faculty}</p>
+                      <p>{section.schedule || "Schedule TBA"}{section.room ? ` · ${section.room}` : ""}</p>
+                      <p>{Math.max(0, section.capacity - section.enrolled)} of {section.capacity} seats available</p>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="text-slate-500">No sections are currently offered.</p>}
             </div>
           </article>
         ))}
@@ -101,11 +105,6 @@ export default function CourseCatalog() {
         </div>
       )}
 
-      <p className="text-xs text-slate-500">
-        Shared course catalog: incomplete course details
-        are illustrative and must be verified before
-        integration with the university database.
-      </p>
     </div>
   );
 }

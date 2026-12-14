@@ -78,7 +78,7 @@ const menus = {
 
 export default function App() {
   const { data, loadError, refresh, refreshing } = usePortal();
-  const { user, authLoading, isAuthenticated, signIn, signOut, clearAuthenticatedUser } = useAuth();
+  const { user, authLoading, isAuthenticated, signIn, signOut } = useAuth();
 
   if (authLoading) {
     return (
@@ -112,7 +112,7 @@ export default function App() {
               </button>
             )}
             <button type="button" className="rounded-lg border border-slate-300 bg-white px-4 py-2"
-              onClick={clearAuthenticatedUser}>Back to Login</button>
+              onClick={signOut}>Back to Login</button>
             <button type="button" className="rounded-lg border border-slate-300 bg-white px-4 py-2"
               onClick={signOut}>Logout</button>
           </div>
@@ -169,6 +169,7 @@ export function PortalApp() {
   } = usePortal();
   const [activePage, setActivePage] = useState(() => role === "Admin" ? "Admin Workspace" : "Dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [advisorCourse, setAdvisorCourse] = useState("");
 
 
   function renderContent() {
@@ -247,7 +248,7 @@ export function PortalApp() {
         return <CourseCatalog />;
 
       case "Registration":
-        return <SharedRegistration key={selectedStudentId} studentId={selectedStudentId} />;
+        return <SharedRegistration key={selectedStudentId} studentId={selectedStudentId} initialQuery={advisorCourse} />;
 
       case "Class Schedule":
         return <ClassSchedule />;
@@ -263,11 +264,15 @@ export function PortalApp() {
         return (
           <StudentGradeSheet
             publishedRecords={getStudentGrades(data, selectedStudentId)}
+            summary={data.academicSummaries?.find(item => item.studentId === selectedStudentId)}
           />
         );
 
       case "Course Advisor":
-        return <CourseAdvisor key={selectedStudentId} />;
+        return <CourseAdvisor key={selectedStudentId} onReview={code => {
+          setAdvisorCourse(code);
+          setActivePage("Registration");
+        }} />;
 
       case "Billing":
         return <SharedBilling studentId={selectedStudentId} />;
@@ -308,8 +313,10 @@ export function PortalApp() {
                 activePage === item.label ? "page" : undefined
               }
               onClick={() => {
+                setAdvisorCourse("");
                 setActivePage(item.label);
                 setSidebarOpen(false);
+                if (item.label !== activePage && !refreshing) void refresh();
               }}
               className={`flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-sm transition ${
                 activePage === item.label

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { usePortal } from "../context/usePortal.js";
 import { getAssignedSections } from "../services/portalSelectors.js";
-import { gradePoints, localDate } from "../services/faculty.js";
+import { gradePoints, localDate } from "../services/academicPolicy.js";
 
 const panel =
   "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
@@ -21,6 +21,10 @@ export default function FacultyAcademic({ page, facultyId }) {
 
   const section =
     sections.find(s => s.id === sectionId) || sections[0];
+  const storedDates = data.attendance
+    .filter(session => session.sectionId === section?.id)
+    .map(session => session.date)
+    .sort((a, b) => b.localeCompare(a));
 
   return (
     <div className="space-y-6">
@@ -53,16 +57,28 @@ export default function FacultyAcademic({ page, facultyId }) {
             </label>
 
             {page === "Record Attendance" && (
-              <label className="grid gap-2 text-sm">
-                Session Date
-                <input
-                  className={field}
-                  type="date"
-                  max={localDate()}
-                  value={date}
-                  onChange={e => setDate(e.target.value)}
-                />
-              </label>
+              <>
+                <label className="grid gap-2 text-sm">
+                  Session Date
+                  <input
+                    className={field}
+                    type="date"
+                    max={localDate()}
+                    value={date}
+                    onChange={e => setDate(e.target.value)}
+                  />
+                </label>
+                {storedDates.length > 0 && (
+                  <label className="grid gap-2 text-sm">
+                    Recorded Session
+                    <select className={field} value={storedDates.includes(date) ? date : ""}
+                      onChange={event => setDate(event.target.value)}>
+                      <option value="" disabled>Select a date</option>
+                      {storedDates.map(day => <option key={day}>{day}</option>)}
+                    </select>
+                  </label>
+                )}
+              </>
             )}
           </section>
 
@@ -283,7 +299,7 @@ function AcademicEditor({ page, facultyId, section, date }) {
                       })}
                     >
                       <option value="">Ungraded</option>
-                      {Object.keys(gradePoints).map(g => (
+                      {Object.keys(data.gradePoints ?? gradePoints).map(g => (
                         <option key={g}>{g}</option>
                       ))}
                     </select>

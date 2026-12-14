@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+root=$(git rev-parse --show-toplevel)
+NORTHSTAR_PRE_PUSH_RECORDS=$(cat)
+[ -n "$NORTHSTAR_PRE_PUSH_RECORDS" ] || exit 0
+export NORTHSTAR_PRE_PUSH_RECORDS
+if command -v pwsh >/dev/null 2>&1; then
+    exec pwsh -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$root/scripts/check-official-database.ps1" -OutgoingFromHook
+else
+    exec powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$root/scripts/check-official-database.ps1" -OutgoingFromHook
+fi
