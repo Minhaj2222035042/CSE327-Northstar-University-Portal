@@ -2,11 +2,12 @@ const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { parse } = require("dotenv");
 
-const TEST_DATABASE = "northstar_portal_test_db";
+const TEST_DATABASE = process.env.NORTHSTAR_PHASE4_FIXTURE === "1"
+  ? "northstar_phase4_test_db" : "northstar_portal_test_db";
 
 function testDatabaseConfig() {
   const settings = parse(readFileSync(join(__dirname, "../.env.test")));
-  if (settings.DB_NAME !== TEST_DATABASE || !settings.DB_USER ||
+  if (settings.DB_NAME !== "northstar_portal_test_db" || !settings.DB_USER ||
       !["localhost", "127.0.0.1", "::1"].includes(settings.DB_HOST)) {
     throw new Error("Set DB_NAME, DB_USER and a loopback DB_HOST in backend/.env.test.");
   }

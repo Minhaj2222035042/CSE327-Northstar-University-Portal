@@ -10,11 +10,14 @@ const cookieName = "northstar_session";
 const cookieOptions = { httpOnly: true, sameSite: "lax", secure: production, path: "/" };
 const sessionLifetime = 8 * 60 * 60 * 1000;
 
-function hash(token) {
-  return crypto.createHash("sha256").update(token).digest("hex");
+function hash(token, mobile = false) {
+  return crypto.createHash("sha256").update(mobile ? `mobile:${token}` : token).digest("hex");
 }
 
 function sessionToken(req) {
+  if (req.headers.authorization !== undefined) {
+    return /^Bearer ([a-f0-9]{64})$/i.exec(req.headers.authorization)?.[1] || null;
+  }
   const token = (req.headers.cookie || "")
     .split(";")
     .map(item => item.trim())
@@ -34,11 +37,14 @@ async function requireSession(req, res, next) {
     `SELECT u.user_id AS id, u.full_name AS name, u.role
      FROM portal_sessions s JOIN portal_users u ON u.user_id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > UTC_TIMESTAMP() AND u.is_active = 1`,
-    [hash(token)]
+    [hash(token, req.headers.authorization !== undefined)]
   );
   if (!rows.length) {
     res.clearCookie(cookieName, cookieOptions);
     return unauthorized(res, "Your session has expired. Sign in again.");
+  }
+  if (req.headers.authorization !== undefined && rows[0].role !== "Student") {
+    return res.status(403).json({ success: false, message: "Mobile sessions require a student account." });
   }
   req.user = rows[0];
   next();
@@ -49,8 +55,9 @@ router.use((req, res, next) => {
   next();
 });
 
-router.post("/login", async (req, res) => {
-  const { userId, password, role } = req.body || {};
+async function login(req, res, mobile) {
+  const { userId, password } = req.body || {};
+  const role = mobile ? "Student" : req.body?.role;
   if (typeof userId !== "string" || !userId.trim() || userId.trim().length > 20 ||
       typeof password !== "string" || !password || password.length > 256 ||
       (role !== undefined && !roles.has(role))) {
@@ -81,7 +88,7 @@ router.post("/login", async (req, res) => {
   }
 
   const token = crypto.randomBytes(32).toString("hex");
-  const previous = sessionToken(req);
+  const previous = mobile || req.headers.authorization !== undefined ? null : sessionToken(req);
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
@@ -95,7 +102,7 @@ router.post("/login", async (req, res) => {
     }
     await connection.execute(
       "INSERT INTO portal_sessions (token_hash, user_id, expires_at) VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 8 HOUR))",
-      [hash(token), user.id]
+      [hash(token, mobile), user.id]
     );
     if (previous) await connection.execute("DELETE FROM portal_sessions WHERE token_hash = ?", [hash(previous)]);
     await connection.commit();
@@ -106,16 +113,22 @@ router.post("/login", async (req, res) => {
     connection.release();
   }
 
-  res.cookie(cookieName, token, { ...cookieOptions, maxAge: sessionLifetime });
-  res.json({ success: true, user: { id: user.id, name: user.name, role: user.role } });
-});
+  if (!mobile) res.cookie(cookieName, token, { ...cookieOptions, maxAge: sessionLifetime });
+  res.json({
+    success: true, user: { id: user.id, name: user.name, role: user.role },
+    ...(mobile && { token }),
+  });
+}
+
+router.post("/login", (req, res) => login(req, res, false));
+router.post("/mobile/login", (req, res) => login(req, res, true));
 
 router.get("/me", requireSession, (req, res) => res.json({ success: true, user: req.user }));
 
 router.post("/logout", async (req, res) => {
   const token = sessionToken(req);
   res.clearCookie(cookieName, cookieOptions);
-  if (token) await db.execute("DELETE FROM portal_sessions WHERE token_hash = ?", [hash(token)]);
+  if (token) await db.execute("DELETE FROM portal_sessions WHERE token_hash = ?", [hash(token, req.headers.authorization !== undefined)]);
   res.json({ success: true });
 });
 

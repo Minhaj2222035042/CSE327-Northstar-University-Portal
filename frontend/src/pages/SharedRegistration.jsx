@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { usePortal } from "../context/usePortal.js";
 
-export default function SharedRegistration({ studentId }) {
+export default function SharedRegistration({ studentId, initialQuery = "" }) {
   const { data, actor, commitChange } = usePortal();
 
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [message, setMessage] = useState("");
   const [error, setError] = useState(false);
   const [pending, setPending] = useState(false);

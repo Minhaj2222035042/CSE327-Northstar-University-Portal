@@ -227,17 +227,29 @@ test("standalone Faculty portal reports an empty assignment list", () => {
   expect(screen.getByText("No assigned sections.")).toBeVisible();
 });
 
-test("advisor recommendations use the configured prerequisite and what-if selection", async () => {
+test("student advisor displays backend explanations and opens filtered registration", async () => {
   const data = snapshot();
-  data.courses.push({ code: "QA202", title: "Advanced Testing", credits: 3, active: true });
-  data.advisorRules = [{ code: "QA202", prerequisite: "QA101", reason: "Finish the introductory course." }];
-  const { user } = mount(path => path === "/api/auth/me" ? success({ user: student }) : success({ data }));
+  const { user, fetch } = mount(path => {
+    if (path === "/api/auth/me") return success({ user: student });
+    if (!path.startsWith("/api/students/me/recommendations")) return success({ data });
+    return success({
+      semester: "Fall", terms: ["Fall"], totalRecommendedCredits: 3, suggestedSections: [],
+      constraints: { publishedHistoryAvailable: true },
+      recommendations: [
+        { id: section.code, code: section.code, title: section.title, credits: 3, status: "eligible", rank: 1,
+          reasons: ["All configured prerequisites have published passing grades."], rejectionReasons: [], prerequisites: [], sections: [] },
+        { id: "QA202", code: "QA202", title: "Advanced Testing", credits: 3, status: "ineligible",
+          reasons: [], rejectionReasons: ["Missing prerequisites: QA101."], prerequisites: [], sections: [] },
+      ],
+    });
+  });
   await user.click(await screen.findByRole("button", { name: "Course Advisor" }));
-  await user.click(screen.getByRole("button", { name: "Generate Recommendations" }));
-  expect(within(screen.getByText("Eligible Courses").parentElement).getByText("0")).toBeVisible();
-  await user.click(screen.getByRole("checkbox", { name: "QA101" }));
-  await user.click(screen.getByRole("button", { name: "Generate Recommendations" }));
-  expect(within(screen.getByText("Eligible Courses").parentElement).getByText("1")).toBeVisible();
+  await user.type(screen.getByRole("spinbutton", { name: /planning credit budget/i }), "6");
+  await user.click(screen.getByRole("button", { name: "Generate recommendations" }));
+  expect(await screen.findByText("Missing prerequisites: QA101.")).toBeVisible();
+  expect(fetch.mock.calls.some(([url]) => new URL(url).searchParams.get("creditBudget") === "6")).toBe(true);
+  await user.click(screen.getByRole("button", { name: "Review registration" }));
+  expect(screen.getByPlaceholderText("Search course code or title")).toHaveValue(section.code);
 });
 
 test("activity search and role filters preserve the recorded actor and action", async () => {

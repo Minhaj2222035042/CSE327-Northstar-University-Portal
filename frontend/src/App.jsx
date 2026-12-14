@@ -169,6 +169,7 @@ export function PortalApp() {
   } = usePortal();
   const [activePage, setActivePage] = useState(() => role === "Admin" ? "Admin Workspace" : "Dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [advisorCourse, setAdvisorCourse] = useState("");
 
 
   function renderContent() {
@@ -247,7 +248,7 @@ export function PortalApp() {
         return <CourseCatalog />;
 
       case "Registration":
-        return <SharedRegistration key={selectedStudentId} studentId={selectedStudentId} />;
+        return <SharedRegistration key={selectedStudentId} studentId={selectedStudentId} initialQuery={advisorCourse} />;
 
       case "Class Schedule":
         return <ClassSchedule />;
@@ -268,7 +269,10 @@ export function PortalApp() {
         );
 
       case "Course Advisor":
-        return <CourseAdvisor key={selectedStudentId} />;
+        return <CourseAdvisor key={selectedStudentId} onReview={code => {
+          setAdvisorCourse(code);
+          setActivePage("Registration");
+        }} />;
 
       case "Billing":
         return <SharedBilling studentId={selectedStudentId} />;
@@ -309,6 +313,7 @@ export function PortalApp() {
                 activePage === item.label ? "page" : undefined
               }
               onClick={() => {
+                setAdvisorCourse("");
                 setActivePage(item.label);
                 setSidebarOpen(false);
                 if (item.label !== activePage && !refreshing) void refresh();

@@ -4,8 +4,9 @@ const db = require("./config/db");
 const { requireSession } = require("./authRoutes");
 const { loadPortal, query } = require("./portalData");
 const { portalSchema } = require("./portalSchema");
-const { conflictingSection } = require("./enrollmentRules");
+const { conflictingSection, missingPrerequisites } = require("./enrollmentRules");
 const { gradePoints } = require("./academicSummary");
+const { advise } = require("./courseAdvisor");
 
 const allowedGrades = new Set(Object.keys(gradePoints));
 const allowedMarks = new Set(["Present", "Late", "Absent"]);
@@ -102,6 +103,20 @@ router.get("/portal", requireSession, async (req, res) => {
   res.json({ success: true, data });
 });
 
+router.get("/students/me/recommendations", requireSession, async (req, res) => {
+  requireCondition(req.user.role === "Student", "Permission denied.", 403);
+  const semester = req.query.semester === undefined ? undefined : text(req.query.semester, 40, "semester");
+  const rawBudget = req.query.creditBudget;
+  requireCondition(rawBudget === undefined || (typeof rawBudget === "string" && /^[1-9]\d?$/.test(rawBudget)),
+    "Enter a planning credit budget between 1 and 99.");
+  const creditBudget = rawBudget === undefined ? undefined : Number(rawBudget);
+  res.set("Cache-Control", "no-store");
+  const data = await transaction(connection => loadPortal(connection, req.user, { advisorOnly: true }), true);
+  const result = advise(data, { semester, creditBudget });
+  requireCondition(!semester || result.semester, "Select a semester offered in the active catalog.");
+  res.json({ success: true, ...result });
+});
+
 router.post("/registrations", requireSession, mutation(async (connection, req) => {
   const studentId = text(req.body?.studentId ?? req.user.id, 20, "student ID");
   authorize(req.user, "Student", studentId);
@@ -139,7 +154,7 @@ async function validateEnrollmentRules(connection, studentId, section, schema) {
         SELECT DISTINCT s.course_code FROM published_grades g JOIN sections s USING (section_id)
         WHERE g.student_id = ? AND g.grade NOT IN ('', 'F')`, [studentId]);
       const passed = new Set(completed.map(course => course.course_code.toUpperCase()));
-      const missing = rules.map(rule => rule.prerequisite_code).filter(code => !passed.has(code.toUpperCase()));
+      const missing = missingPrerequisites(rules.map(rule => rule.prerequisite_code), passed);
       requireCondition(!missing.length, `Missing prerequisite: ${missing.join(", ")}.`, 409);
     }
   }

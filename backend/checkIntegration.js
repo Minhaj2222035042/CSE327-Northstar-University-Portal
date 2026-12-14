@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { randomBytes, scryptSync } = require("node:crypto");
+const { createHash, randomBytes, scryptSync } = require("node:crypto");
 const { once } = require("node:events");
 const { spawn } = require("node:child_process");
 const { setTimeout: delay } = require("node:timers/promises");
@@ -97,12 +97,13 @@ async function main(connection, context) {
     server = await start(app);
     const port = server.address().port;
 
-    async function api(endpoint, { method = "GET", body, cookie, status = 200, origin } = {}) {
+    async function api(endpoint, { method = "GET", body, cookie, token, status = 200, origin } = {}) {
       const response = await fetch(`http://localhost:${port}${endpoint}`, {
         method,
         headers: {
           ...(body && { "Content-Type": "application/json" }),
           ...(cookie && { Cookie: cookie }),
+          ...(token && { Authorization: `Bearer ${token}` }),
           ...(origin && { Origin: origin }),
         },
         body: body && JSON.stringify(body),
@@ -219,6 +220,25 @@ async function main(connection, context) {
     await api(statusPath, { cookie: admin, method: "PATCH", body: { active: true } });
     await api("/api/auth/me", { cookie: student, status: 401 });
     student = await signIn(0, "Student@123", "Student");
+    const mobileLogin = (userId, password, status = 200) =>
+      api("/api/auth/mobile/login", { method: "POST", body: { userId, password }, status });
+    await mobileLogin(facultyId, "Faculty@123", 401);
+    await mobileLogin(demo[2].id, "Admin@123", 401);
+    await mobileLogin(studentId, "wrong", 401);
+    const mobile = await mobileLogin(studentId, "Student@123");
+    const { token } = mobile.data;
+    assert.equal(mobile.cookie, null);
+    assert.match(token, /^[0-9a-f]{64}$/);
+    assert.equal((await api("/api/auth/me", { token })).data.user.id, studentId);
+    await api("/api/auth/me", { token: "invalid", status: 401 });
+    await api("/api/auth/me", { token: faculty.split("=")[1], status: 401 });
+    const mobileSnapshot = async () => (await api("/api/portal", { token })).data.data;
+    const recommendations = "/api/students/me/recommendations";
+    await api(recommendations, { status: 401 });
+    await api(recommendations, { cookie: faculty, status: 403 });
+    await api(recommendations, { cookie: admin, status: 403 });
+    await api(`${recommendations}?creditBudget=-1`, { token, status: 400 });
+    assert.deepEqual(await mobileSnapshot(), await snapshot(student));
     assert.deepEqual(firstStudent.studentPayments.map(item => item.id), ["TEST-TUITION"]);
     assert.deepEqual(firstStudent.studentInvoices.map(item => item.id), ["TEST-INVOICE"]);
     assert.equal(firstStudent.facultyPayments.length, 0);
@@ -229,19 +249,22 @@ async function main(connection, context) {
       body: { sectionIds: [section.id, "zz-MISSING"] }, status: 404 });
     const [[afterRollback]] = await connection.execute("SELECT COUNT(*) AS count FROM enrollments WHERE student_id = ?", [studentId]);
     assert.equal(afterRollback.count, 0);
-    await api("/api/registrations", { cookie: student, method: "POST", body: { studentId: "TEST-OTHER", sectionIds: [section.id] }, status: 403 });
+    await api("/api/registrations", { token, method: "POST", body: { studentId: "TEST-OTHER", sectionIds: [section.id] }, status: 403 });
     await api("/api/admin/sections", { cookie: faculty, method: "POST", body: {}, status: 403 });
     await api("/api/sections/LEGACY/grades", { cookie: faculty, method: "PUT", body: { grades: {}, publish: false }, status: 403 });
-    await api("/api/registrations", { cookie: student, method: "POST", body: { sectionIds: [section.id] } });
-    await api("/api/registrations", { cookie: student, method: "POST", body: { sectionIds: [section.id] }, status: 409 });
+    await api("/api/registrations", { token, method: "POST", body: { sectionIds: [section.id] } });
+    await api("/api/registrations", { token, method: "POST", body: { sectionIds: [section.id] }, status: 409 });
+    assert((await mobileSnapshot()).sections.some(row => row.id === section.id && row.enrolled === section.enrolled + 1));
+    assert((await snapshot(student)).enrollments.some(row => row.sectionId === section.id));
     assert((await snapshot(faculty)).enrollments.some(item => item.studentId === studentId));
     assert((await snapshot(admin)).enrollments.some(item => item.sectionId === section.id && item.studentId === studentId));
 
     const dropPath = `/api/registrations/${section.id}/drop`;
     const [[original]] = await connection.execute("SELECT enrollment_id FROM enrollments WHERE section_id = ? AND student_id = ?", [section.id, studentId]);
-    await api(dropPath, { cookie: student, method: "PATCH", body: {} });
+    await api(dropPath, { token, method: "PATCH", body: {} });
     assert(!(await snapshot(faculty)).enrollments.some(item => item.studentId === studentId));
     assert(!(await snapshot(student)).enrollments.some(item => item.sectionId === section.id));
+    assert(!(await mobileSnapshot()).enrollments.some(item => item.sectionId === section.id));
     assert((await snapshot(admin)).enrollmentHistory.some(item => item.id === String(original.enrollment_id) && item.droppedAt));
     await api("/api/registrations", { cookie: student, method: "POST", body: { sectionIds: [section.id] } });
     const [[restored]] = await connection.execute("SELECT enrollment_id, dropped_at FROM enrollments WHERE section_id = ? AND student_id = ?", [section.id, studentId]);
@@ -251,6 +274,7 @@ async function main(connection, context) {
     await api(`${sectionPath}/attendance`, { cookie: faculty, method: "PUT", body: { date, marks: { [studentId]: "Present" } } });
     await api(`${sectionPath}/attendance`, { cookie: faculty, method: "PUT", body: { date, marks: { [studentId]: "Late" } } });
     assert.deepEqual((await snapshot(student)).attendance.map(item => item.marks[studentId]), ["Late"]);
+    assert.deepEqual((await mobileSnapshot()).attendance.map(item => item.marks[studentId]), ["Late"]);
     const change = (await snapshot(faculty)).activityHistory.find(item =>
       item.action === "Attendance saved" && item.newValue?.[studentId] === "Late");
     assert.equal(change.actorId, facultyId);
@@ -269,18 +293,21 @@ async function main(connection, context) {
     await api(`${sectionPath}/grades`, { cookie: faculty, method: "PUT", body: { grades: { [studentId]: "Invalid grade" }, publish: false }, status: 400 });
     assert.equal((await connection.execute("SELECT grade FROM draft_grades WHERE section_id = ? AND student_id = ?", [section.id, studentId]))[0][0].grade, "A");
     assert.equal((await snapshot(student)).draftGrades.length, 0);
+    assert.equal((await mobileSnapshot()).draftGrades.length, 0);
     assert.equal((await snapshot(student)).publishedGrades.length, 0);
     assert.deepEqual((await snapshot(student)).academicSummaries.map(item => [item.studentId, item.cgpa]), [[studentId, null]]);
     await api(`${sectionPath}/grades`, { cookie: faculty, method: "PUT", body: { grades: { [studentId]: "A" }, publish: true } });
     assert.equal((await snapshot(student)).publishedGrades[0].grades[studentId], "A");
     assert.deepEqual((await snapshot(student)).academicSummaries.map(item => [item.studentId, item.cgpa, item.completedCredits]),
       [[studentId, 4, 3]]);
+    assert.deepEqual((await mobileSnapshot()).academicSummaries, (await snapshot(student)).academicSummaries);
     assert.deepEqual((await snapshot(faculty)).academicSummaries, []);
     assert.equal((await connection.execute("SELECT grade FROM published_grades WHERE section_id = ? AND student_id = ?", [section.id, studentId]))[0][0].grade, "A");
     await api(`${sectionPath}/grades`, { cookie: faculty, method: "PUT", body: { grades: {}, publish: false }, status: 409 });
 
     await api("/api/admin/student-payments/TEST-TUITION", { cookie: admin, method: "PATCH", body: { status: "Verified", note: "Confirmed" } });
     assert.equal((await snapshot(student)).studentPayments[0].status, "Verified");
+    assert.equal((await mobileSnapshot()).studentPayments[0].status, "Verified");
     assert.equal((await connection.execute("SELECT payment_status FROM student_payments WHERE payment_id = ?", ["TEST-TUITION"]))[0][0].payment_status, "Verified");
     await api("/api/admin/student-payments/TEST-TUITION", { cookie: admin, method: "PATCH",
       body: { status: "Verified", note: "Repeated review" }, status: 409 });
@@ -374,6 +401,14 @@ async function main(connection, context) {
     assert(healthy, "Restarted backend did not connect to the test database.");
     assert.equal((await api("/api/auth/me", { cookie: student })).data.user.id, studentId);
     assert.equal((await snapshot(student)).publishedGrades[0].grades[studentId], "A");
+    assert.deepEqual((await mobileSnapshot()).publishedGrades, (await snapshot(student)).publishedGrades);
+    assert.deepEqual((await api(recommendations, { token })).data, (await api(recommendations, { cookie: student })).data);
+    await api("/api/auth/logout", { token, method: "POST" });
+    await api("/api/auth/me", { token, status: 401 });
+    const expiredMobile = (await mobileLogin(studentId, "Student@123")).data.token;
+    await connection.execute("UPDATE portal_sessions SET expires_at = '2000-01-01' WHERE token_hash = ?",
+      [createHash("sha256").update(`mobile:${expiredMobile}`).digest("hex")]);
+    await api("/api/auth/me", { token: expiredMobile, status: 401 });
     await api("/api/auth/logout", { cookie: student, method: "POST" });
     await api("/api/auth/me", { cookie: student, status: 401 });
     await connection.execute("UPDATE portal_sessions SET expires_at = '2000-01-01' WHERE user_id = ?", [facultyId]);
@@ -391,6 +426,13 @@ async function main(connection, context) {
         method: "POST", body: { userId: practice[3].id, password: "Student@123", role: "Student" },
       })).cookie.split(";")[0];
       await checkEnrollmentRules(connection, api, practiceStudent, practice[3].id, admin);
+      const practiceToken = (await mobileLogin(practice[3].id, "Student@123")).data.token;
+      const options = { token: practiceToken };
+      assert((await api(recommendations, options)).data.recommendations.some(item => item.code === "QA130"));
+      assert((await api("/api/portal", options)).data.data.courses.some(item => item.code === "QA130"));
+      await api("/api/admin/courses/QA130/availability", { cookie: admin, method: "PATCH", body: { active: false } });
+      assert(!(await api(recommendations, options)).data.recommendations.some(item => item.code === "QA130"));
+      assert(!(await api("/api/portal", options)).data.data.courses.some(item => item.code === "QA130"));
     });
     console.log("Passed both migrations twice, preservation, demo login and repeatable fixtures, role checks, profile edits, account status, course availability, registration race and history, academics, payment submission and duplicate protection, auditing and restart checks.");
   } finally {

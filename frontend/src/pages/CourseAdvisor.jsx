@@ -2,8 +2,14 @@
 import { useState } from "react";
 import { usePortal } from "../context/usePortal.js";
 import { getStudentGrades, getEnrolledSections } from "../services/portalSelectors.js";
+import StudentCourseAdvisor from "./StudentCourseAdvisor.jsx";
 
-export default function CourseAdvisor() {
+export default function CourseAdvisor({ onReview }) {
+  const { role } = usePortal();
+  return role === "Student" ? <StudentCourseAdvisor onReview={onReview} /> : <PlanningAdvisor />;
+}
+
+function PlanningAdvisor() {
   const { data, role, actor, selectedStudentId } = usePortal();
   const id = role === "Admin" ? selectedStudentId : actor.id;
   const enrolled = getEnrolledSections(data, id).map(s => s.code);

@@ -1,0 +1,57 @@
+import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { StatusBar } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SessionProvider, useSession } from '../auth/SessionContext';
+import { colors } from '../components/ui';
+import Login from '../screens/Login';
+import Home from '../screens/Home';
+import { Catalog, CourseDetails, SectionDetails } from '../screens/Courses';
+import Schedule from '../screens/Schedule';
+import { Attendance, Billing, Grades, Profile, Records } from '../screens/Records';
+import Advisor from '../screens/Advisor';
+
+const Tab = createBottomTabNavigator();
+const Stack = createNativeStackNavigator();
+const theme = { ...DefaultTheme, colors: { ...DefaultTheme.colors, primary: colors.teal, background: colors.background } };
+
+function Tabs() {
+  return <Tab.Navigator backBehavior="history" screenOptions={{
+    tabBarActiveTintColor: colors.teal,
+    tabBarInactiveTintColor: colors.muted,
+    tabBarShowIcon: false,
+    tabBarLabelStyle: { fontSize: 12, fontWeight: '700', marginBottom: 8 },
+    headerTintColor: colors.navy,
+  }}>
+    <Tab.Screen name="Home" component={Home} options={{ title: 'Northstar University', tabBarLabel: 'Home' }} />
+    <Tab.Screen name="Courses" component={Catalog} />
+    <Tab.Screen name="Schedule" component={Schedule} />
+    <Tab.Screen name="Records" component={Records} options={{ title: 'Academic records', tabBarLabel: 'Records' }} />
+    <Tab.Screen name="Profile" component={Profile} />
+  </Tab.Navigator>;
+}
+
+export function Routes() {
+  const { session } = useSession();
+  return <NavigationContainer theme={theme}>
+    <Stack.Navigator screenOptions={{ headerTintColor: colors.navy }}>
+      {session ? <>
+        <Stack.Screen name="Student" component={Tabs} options={{ headerShown: false }} />
+        <Stack.Screen name="CourseDetails" component={CourseDetails} options={{ title: 'Course details' }} />
+        <Stack.Screen name="SectionDetails" component={SectionDetails} options={{ title: 'Section details' }} />
+        <Stack.Screen name="Attendance" component={Attendance} />
+        <Stack.Screen name="Grades" component={Grades} options={{ title: 'Grade sheet' }} />
+        <Stack.Screen name="Billing" component={Billing} />
+        <Stack.Screen name="Advisor" component={Advisor} options={{ title: 'Course advisor' }} />
+      </> : <Stack.Screen name="Login" component={Login} options={{ headerShown: false }} />}
+    </Stack.Navigator>
+  </NavigationContainer>;
+}
+
+export default function App() {
+  return <SafeAreaProvider>
+    <StatusBar barStyle="dark-content" />
+    <SessionProvider><Routes /></SessionProvider>
+  </SafeAreaProvider>;
+}

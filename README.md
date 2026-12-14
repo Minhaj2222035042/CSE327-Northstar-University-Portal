@@ -32,3 +32,16 @@ npm.cmd --prefix frontend run build
 ```
 
 The API integration and Chromium suites reset an explicitly configured `northstar_portal_test_db`. Follow the [PowerShell testing guide](TESTING_GUIDE.md) before running them. See the [test plan](PHASE3_TEST_PLAN.md), [execution report](docs/TEST_REPORT.md), [remaining backlog](docs/REMAINING_BACKLOG.md), and [Phase 4 readiness](docs/PHASE_4_READINESS.md).
+
+## Phase 4 Android and Course Advisor
+
+The Expo Student app lives in [mobile/](mobile/README.md). It uses the existing Express API and MariaDB database for registration, schedule, academic records and billing. The Student Course Advisor uses a shared backend for the browser and Android.
+
+- [Project audit](docs/PHASE4_PROJECT_AUDIT.md)
+- [Windows and Android setup](docs/MOBILE_SETUP_GUIDE.md)
+- [Mobile API](docs/MOBILE_API_DOCUMENTATION.md)
+- [Course Advisor methodology](docs/COURSE_ADVISOR_METHODOLOGY.md)
+- [Android builds](docs/ANDROID_BUILD_GUIDE.md)
+- [Implementation and sprint status](docs/PHASE4_IMPLEMENTATION_REPORT.md)
+- [Test results and Android checklist](docs/PHASE4_TEST_REPORT.md)
+- [Phase 5 readiness](docs/PHASE5_READINESS.md)

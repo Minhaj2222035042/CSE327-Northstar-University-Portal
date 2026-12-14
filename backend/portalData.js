@@ -1,5 +1,6 @@
 const { portalSchema } = require("./portalSchema");
 const { gradePoints, studentAcademicSummaries } = require("./academicSummary");
+const { scheduledMeetings } = require("./enrollmentRules");
 
 async function query(connection, sql, values = []) {
   const [rows] = await connection.execute(sql, values);
@@ -25,7 +26,7 @@ function details(value) {
   }
 }
 
-async function loadPortal(connection, user) {
+async function loadPortal(connection, user, { advisorOnly = false } = {}) {
   const id = user.id;
   const admin = user.role === "Admin";
   const student = user.role === "Student";
@@ -71,6 +72,22 @@ async function loadPortal(connection, user) {
   const enrollments = await query(connection, `
     SELECT e.enrollment_id AS id, e.student_id AS studentId, e.section_id AS sectionId
     FROM enrollments e JOIN sections s USING (section_id) WHERE 1 = 1${activeEnrollment}` + enrollmentScope, scoped);
+  const published = await query(connection, `
+    SELECT r.section_id AS sectionId, r.student_id AS studentId, r.grade, r.semester, r.published_at AS publishedAt,
+           s.course_code AS code
+    FROM published_grades r JOIN sections s USING (section_id) WHERE 1 = 1` + academicScope, scoped);
+  const catalogSections = sections.map(section => ({
+    ...section, active: Boolean(section.active), courseActive: Boolean(section.courseActive), enrolled: Number(section.enrolled),
+    academicLocked: Boolean(section.academicLocked),
+    ...(student && { meetings: scheduledMeetings(section.schedule) }),
+    credits: section.credits === null ? null : Number(section.credits),
+  }));
+  const catalogCourses = courses.map(course => ({
+    ...course, active: Boolean(course.active), credits: course.credits === null ? null : Number(course.credits),
+  }));
+  if (advisorOnly) return {
+    courses: catalogCourses, sections: catalogSections, enrollments, published, advisorRules, faculty: facultyRows,
+  };
   const enrollmentHistory = admin ? await query(connection, `
     SELECT enrollment_id AS id, student_id AS studentId, section_id AS sectionId, enrolled_at AS enrolledAt,
            ${schema.enrollmentDrops ? "dropped_at" : "NULL"} AS droppedAt
@@ -86,9 +103,6 @@ async function loadPortal(connection, user) {
   const draft = student ? [] : await query(connection, `
     SELECT r.section_id AS sectionId, r.student_id AS studentId, r.grade
     FROM draft_grades r JOIN sections s USING (section_id) WHERE 1 = 1` + academicScope, scoped);
-  const published = await query(connection, `
-    SELECT r.section_id AS sectionId, r.student_id AS studentId, r.grade, r.semester, r.published_at AS publishedAt
-    FROM published_grades r JOIN sections s USING (section_id) WHERE 1 = 1` + academicScope, scoped);
   const studentPayments = faculty ? [] : await query(connection, `
     SELECT p.payment_id AS id, p.student_id AS studentId, st.full_name AS student, p.amount,
            p.payment_date AS date, COALESCE(p.transaction_reference, '') AS reference, p.payment_status AS status,
@@ -112,18 +126,13 @@ async function loadPortal(connection, user) {
       ? " JOIN sections s ON h.section_id = s.section_id WHERE s.faculty_id = ? AND h.source IN ('Faculty', 'Admin') AND h.target_type = 'Section' AND h.activity_type IN ('Attendance saved', 'Grade draft saved', 'Grades published')"
       : "") + " ORDER BY h.activity_id DESC LIMIT 500", faculty ? [id] : []);
 
-  const catalogSections = sections.map(section => ({
-    ...section, active: Boolean(section.active), courseActive: Boolean(section.courseActive), enrolled: Number(section.enrolled),
-    academicLocked: Boolean(section.academicLocked),
-    credits: section.credits === null ? null : Number(section.credits),
-  }));
   return {
     version: 2,
     capabilities: schema,
     advisorRules,
     students: admin ? students.map(profile => ({ ...profile, accountActive: accountStatus.get(`Student:${profile.id}`) ?? null })) : students,
     faculty: admin ? facultyRows.map(profile => ({ ...profile, accountActive: accountStatus.get(`Faculty:${profile.id}`) ?? null })) : facultyRows,
-    courses: courses.map(course => ({ ...course, active: Boolean(course.active), credits: course.credits === null ? null : Number(course.credits) })),
+    courses: catalogCourses,
     sections: catalogSections,
     enrollments,
     enrollmentHistory,

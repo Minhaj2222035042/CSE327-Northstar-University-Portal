@@ -12,6 +12,14 @@ node_modules/
 dist/
 **/dist/
 build/
+.expo/
+/mobile/android/
+/mobile/ios/
+*.apk
+*.aab
+*.jks
+*.keystore
+/mobile/credentials.json
 coverage/
 playwright-report/
 test-results/

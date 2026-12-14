@@ -42,4 +42,8 @@ function conflictingSection(candidate, enrolled) {
   });
 }
 
-module.exports = { conflictingSection };
+function missingPrerequisites(codes, passed) {
+  return codes.filter(code => !passed.has(code.toUpperCase()));
+}
+
+module.exports = { conflictingSection, scheduledMeetings, missingPrerequisites };
