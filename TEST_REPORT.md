@@ -1,4 +1,46 @@
-# Northstar integration test report
+# Northstar test report
+
+## Phase 3 verification
+
+Verified on the `database-integration` branch with Windows PowerShell, Node 26.15.0, npm 11.21.3, XAMPP MariaDB 10.4.32 and Playwright Chromium. The development database supplied schema definitions only. The approved fixture database held fictional rows. No additional production migration was required.
+
+| Suite | Total | Passed | Failed | Skipped | Blocked | Runner time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Backend HTTP unit | 10 | 10 | 0 | 0 | 0 | 1.26 s with coverage |
+| Frontend unit | 36 | 36 | 0 | 0 | 0 | 0.54 s |
+| Frontend React components | 18 | 18 | 0 | 0 | 0 | 8.20 s |
+| Frontend combined coverage | 54 | 54 | 0 | 0 | 0 | 8.06 s |
+| MySQL HTTP integration, authorization, cross-actor and integrity | 2 | 2 | 0 | 0 | 0 | 3.75 s with coverage |
+| Legacy starter-schema compatibility | 2 | 2 | 0 | 0 | 0 | 1.36 s |
+| MySQL baseline run, including workflow assertions | 3 | 3 | 0 | 0 | 0 | 5.43 s |
+| Chromium end-to-end | 8 | 8 | 0 | 0 | 0 | 16.7 s |
+| Targeted dashboard regression | 18 | 2 | 0 | 16 | 0 | 1.91 s |
+
+The MySQL runner reports a parent workflow test and a separate integrity subtest. The parent contains the authentication and authorization checks and the seven cross-actor workflows. The targeted frontend regression command filters the component suite. The aggregate command passed all 74 tests. The production build completed in 196 ms and lint passed.
+
+| Coverage scope | Statements | Branches | Functions | Lines |
+| --- | ---: | ---: | ---: | ---: |
+| Frontend Vitest, all source | 70.10% | 57.55% | 65.20% | 71.79% |
+| Backend HTTP unit | 29.39% | 82.00% | 25.00% | 29.39% |
+| Backend real MySQL integration | 90.87% | 82.45% | 91.89% | 90.87% |
+
+Under real MySQL integration, `authRoutes.js` reached 89.43% statement and 86.95% branch coverage, and `portalRoutes.js` reached 98.11% statement and 86.49% branch coverage. Frontend browser coverage is outside the Vitest measurements. Frontend gaps include alternate Admin operations, CSV export branches, browser bootstrap and unused local-store helpers. Backend gaps include rollback on driver failures, some directory edit and assignment branches, seed CLI failures and startup error branches.
+
+### Phase 3 file inventory
+
+- Application changes are in `backend/config/env.js`, `backend/config/testEnv.js`, `backend/portalRoutes.js`, `backend/server.js`, `frontend/src/App.jsx` and `frontend/vite.config.js`.
+- Backend test files are `backend/checkIntegration.js`, `backend/tests/unit/http.test.js`, `backend/tests/helpers/testDatabase.js`, `backend/tests/helpers/databaseIntegrity.js`, `backend/tests/helpers/performance.js` and `backend/tests/runBrowserTests.js`.
+- Frontend test files are `frontend/tests/components/portal.test.jsx`, `frontend/tests/components/grades.test.jsx` and `frontend/tests/e2e/portal.spec.js`. Vitest and Playwright use `frontend/vitest.config.js` and `frontend/playwright.config.js`. The six existing frontend suites keep their assertions and now run through Vitest so coverage includes them.
+- Backend tooling uses Node's HTTP and test APIs and c8. Frontend tooling uses Vitest with V8 coverage, jsdom, React Testing Library, jest-dom, user-event and Playwright. Both manifests and lockfiles include the installed dependencies and commands.
+- The exact test setup and rerun commands are in [TESTING_GUIDE.md](TESTING_GUIDE.md). The [bug report](BUG_REPORT.md), [security results](SECURITY_TEST_REPORT.md), [performance measurements](PERFORMANCE_BASELINE.md) and [requirements traceability matrix](REQUIREMENTS_TRACEABILITY_MATRIX.md) record the remaining work and evidence.
+
+### Remaining work for Phase 4
+
+- Agree on a production sign-in throttle policy and verify deployed HTTPS and proxy behavior. The current app rejects wrong credentials and has no application-level throttling.
+- Increase frontend branch coverage on Admin forms, error states and CSV export. Add a timed browser rendering baseline for large catalogs and longer-run database pool and memory measurements.
+- Confirm academic requirements before adding credit ceilings, schedule restrictions or numeric mark conversion.
+
+## Historical integration results
 
 Verified locally in Windows PowerShell with Node.js 26.15.0, npm 11.21.3 and XAMPP MariaDB 10.4.32.
 

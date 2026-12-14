@@ -17,15 +17,19 @@ function calculateGPA(records) {
   return (qualityPoints / totalCredits).toFixed(2);
 }
 
-export default function StudentGradeSheet({ publishedRecords = [] }) {
+export default function StudentGradeSheet({ publishedRecords = [], summary }) {
   const gradeRecords = publishedRecords;
   const semesterNames = [...new Set(gradeRecords.map(r => r.semester))];
-  const completedCredits = gradeRecords.reduce(
-    (sum, record) => sum + record.credits,
+  const gradedCredits = summary?.gradedCredits ?? gradeRecords.reduce(
+    (sum, record) => sum + (record.credits ?? 0),
+    0
+  );
+  const completedCredits = summary?.completedCredits ?? gradeRecords.reduce(
+    (sum, record) => sum + (record.grade !== "F" ? record.credits ?? 0 : 0),
     0
   );
 
-  const cgpa = calculateGPA(gradeRecords);
+  const cgpa = summary ? summary.cgpa?.toFixed(2) ?? "N/A" : calculateGPA(gradeRecords);
 
   return (
     <div className="space-y-6">
@@ -44,7 +48,7 @@ export default function StudentGradeSheet({ publishedRecords = [] }) {
         </p>
       </section>
 
-      <section className="grid gap-5 sm:grid-cols-3">
+      <section className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
         {[
           {
             label: "Cumulative CGPA",
@@ -52,11 +56,15 @@ export default function StudentGradeSheet({ publishedRecords = [] }) {
           },
           {
             label: "Graded Credits",
+            value: gradedCredits,
+          },
+          {
+            label: "Completed Credits",
             value: completedCredits,
           },
           {
             label: "Courses Graded",
-            value: gradeRecords.length,
+            value: summary?.coursesGraded ?? gradeRecords.length,
           },
         ].map((stat) => (
           <div
@@ -80,7 +88,9 @@ export default function StudentGradeSheet({ publishedRecords = [] }) {
           (record) => record.semester === semester
         );
 
-        const semesterCredits = records.reduce(
+        const term = summary?.semesters.find(item => item.semester === semester);
+        const gpa = term ? term.gpa?.toFixed(2) ?? "N/A" : calculateGPA(records);
+        const semesterCredits = term?.gradedCredits ?? records.reduce(
           (sum, record) => sum + record.credits,
           0
         );
@@ -102,7 +112,7 @@ export default function StudentGradeSheet({ publishedRecords = [] }) {
               </div>
 
               <span className="rounded-lg bg-cyan-100 px-3 py-2 text-sm font-semibold text-cyan-800">
-                GPA: {calculateGPA(records)}
+                GPA: {gpa}
               </span>
             </div>
 
@@ -120,7 +130,7 @@ export default function StudentGradeSheet({ publishedRecords = [] }) {
                 <tbody>
                   {records.map((record) => (
                     <tr
-                      key={record.code}
+                      key={record.id ?? record.code}
                       className="border-t border-slate-100"
                     >
                       <td className="px-5 py-4">
@@ -158,7 +168,7 @@ export default function StudentGradeSheet({ publishedRecords = [] }) {
               </span>
 
               <span>
-                Semester GPA: {calculateGPA(records)}
+                Semester GPA: {gpa}
               </span>
             </div>
           </section>

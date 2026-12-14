@@ -78,7 +78,7 @@ const menus = {
 
 export default function App() {
   const { data, loadError, refresh, refreshing } = usePortal();
-  const { user, authLoading, isAuthenticated, signIn, signOut, clearAuthenticatedUser } = useAuth();
+  const { user, authLoading, isAuthenticated, signIn, signOut } = useAuth();
 
   if (authLoading) {
     return (
@@ -112,7 +112,7 @@ export default function App() {
               </button>
             )}
             <button type="button" className="rounded-lg border border-slate-300 bg-white px-4 py-2"
-              onClick={clearAuthenticatedUser}>Back to Login</button>
+              onClick={signOut}>Back to Login</button>
             <button type="button" className="rounded-lg border border-slate-300 bg-white px-4 py-2"
               onClick={signOut}>Logout</button>
           </div>
@@ -263,6 +263,7 @@ export function PortalApp() {
         return (
           <StudentGradeSheet
             publishedRecords={getStudentGrades(data, selectedStudentId)}
+            summary={data.academicSummaries?.find(item => item.studentId === selectedStudentId)}
           />
         );
 

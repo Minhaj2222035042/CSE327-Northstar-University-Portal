@@ -1,4 +1,4 @@
-import { gradePoints } from "./faculty.js";
+import { gradePoints } from "./academicPolicy.js";
 
 export function getFacultyProfile(data, facultyId) {
   return data.faculty.find(f => f.id === facultyId);
@@ -38,22 +38,25 @@ export function getStudentAttendance(data, studentId) {
     const sessions = data.attendance.filter(
       a => a.sectionId === section.id &&
         Object.hasOwn(a.marks, studentId)
-    );
+    ).map(a => ({ date: a.date, status: a.marks[studentId] }))
+      .sort((a, b) => b.date.localeCompare(a.date));
 
     return {
       ...section,
+      sessions,
       total: sessions.length,
       late: sessions.filter(
-        a => a.marks[studentId] === "Late"
+        a => a.status === "Late"
       ).length,
       present: sessions.filter(
-        a => a.marks[studentId] === "Present"
+        a => a.status === "Present"
       ).length,
     };
   });
 }
 
 export function getStudentGrades(data, studentId) {
+  const scale = data.gradePoints ?? gradePoints;
   return getEnrolledSections(data, studentId)
     .flatMap(section => {
       const record = data.publishedGrades.find(
@@ -62,12 +65,12 @@ export function getStudentGrades(data, studentId) {
 
       const grade = record?.grades?.[studentId];
 
-      if (!Object.hasOwn(gradePoints, grade)) return [];
+      if (!Object.hasOwn(scale, grade)) return [];
 
       return [{
         ...section,
         grade,
-        point: gradePoints[grade],
+        point: scale[grade],
         semester: record.semester || "Unspecified",
       }];
     });

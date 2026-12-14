@@ -15,6 +15,7 @@ export default function SharedBilling({ studentId }) {
     p => p.studentId === studentId
   );
   const invoices = data.studentInvoices.filter(invoice => invoice.studentId === studentId);
+  const invoiceTotal = invoices.reduce((sum, invoice) => sum + invoice.amount, 0);
   const openBalance = invoices.filter(invoice => invoice.status === "Pending").reduce((sum, invoice) => sum + invoice.amount, 0);
 
   async function submitPayment(event) {
@@ -118,6 +119,7 @@ export default function SharedBilling({ studentId }) {
       {invoices.length > 0 && (
         <section className="rounded-2xl border bg-white p-5 shadow-sm">
           <h3 className="text-xl font-bold">Invoices</h3>
+          <p className="mt-2 text-sm text-slate-600">Total invoiced: {money(invoiceTotal)}</p>
           <p className="mt-2 text-sm text-slate-600">Open invoice balance: {money(openBalance)}</p>
           <ul className="mt-4 divide-y">
             {invoices.map(invoice => (

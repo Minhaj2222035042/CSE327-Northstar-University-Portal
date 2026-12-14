@@ -1,5 +1,7 @@
 # Database setup
 
+See the [current Phase 3 setup](docs/DATABASE_SETUP.md) for rollout prerequisites and the approved backup procedure.
+
 ## Verify XAMPP and the API
 
 Start **MySQL** in the XAMPP Control Panel. From the workspace root in PowerShell, check the existing database using read-only commands.
@@ -31,13 +33,7 @@ Use the same hostname in the browser and API URL. The defaults use `localhost` f
 
 ## Test the upgrade separately
 
-```powershell
-npm.cmd --prefix backend ci
-node backend/checkIntegration.js
-node backend/checkIntegration.js --legacy
-```
-
-The script copies schema definitions into a new `northstar_test_*` database and exercises HTTP APIs with fictional data. The default run applies both migrations twice, verifies preservation, and seeds the practice dataset twice. Run `--legacy` while the source is still on the pre-upgrade schema to verify the original database layout. Each run prints the test database name and leaves it available for inspection.
+Use the [Phase 3 testing guide](TESTING_GUIDE.md) to configure the dedicated fixture database. The harness uses schema definitions from `northstar_portal_db` and writes fictional data to `northstar_portal_test_db`. It applies both upgrades, reapplies them to verify preservation, and seeds the practice dataset twice. The legacy command uses the same isolated target and requires a pre-upgrade source schema.
 
 ## Apply the upgrade after approval
 

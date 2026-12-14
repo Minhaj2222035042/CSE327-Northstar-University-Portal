@@ -3,15 +3,16 @@ const { randomBytes, scryptSync } = require("node:crypto");
 const { once } = require("node:events");
 const { spawn } = require("node:child_process");
 const { setTimeout: delay } = require("node:timers/promises");
-const { readFileSync } = require("node:fs");
 const path = require("node:path");
-const mysql = require("mysql2/promise");
-const { database, frontendOrigin } = require("./config/env");
+const { test } = require("node:test");
+const { TEST_DATABASE: schema, verifyTestDatabase } = require("./config/testEnv");
+const { withFixture, applyMigrations } = require("./tests/helpers/testDatabase");
+const { checkDatabaseIntegrity } = require("./tests/helpers/databaseIntegrity");
+const { measurePortal } = require("./tests/helpers/performance");
+const { checkEnrollmentRules } = require("./tests/helpers/enrollmentIntegration");
 const { seedDemoAccounts } = require("./seedDemo");
 const { portalSchema } = require("./portalSchema");
 
-const schema = `northstar_test_${Date.now()}_${randomBytes(3).toString("hex")}`;
-const source = database.database;
 const legacyMode = process.argv.includes("--legacy");
 
 async function legacyAccounts(connection) {
@@ -35,22 +36,7 @@ async function legacyAccounts(connection) {
 }
 
 async function prepare(connection) {
-  const [tables] = await connection.execute(`
-    SELECT TABLE_NAME AS name, TABLE_TYPE AS type
-    FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? ORDER BY TABLE_TYPE, TABLE_NAME`, [source]);
-  assert(tables.some(row => row.name === "students"), "Starter schema is missing students.");
-  await connection.query(`CREATE DATABASE \`${schema}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
-  console.log(`Separate test database: ${schema}`);
-  await connection.changeUser({ database: schema });
-  await connection.query("SET FOREIGN_KEY_CHECKS = 0");
-  for (const item of tables) {
-    const kind = item.type === "VIEW" ? "VIEW" : "TABLE";
-    const [rows] = await connection.query(`SHOW CREATE ${kind} ??.??`, [source, item.name]);
-    const create = rows[0][`Create ${item.type === "VIEW" ? "View" : "Table"}`];
-    await connection.query(create.replaceAll("`" + source + "`.", "`" + schema + "`."));
-  }
-  await connection.query("SET FOREIGN_KEY_CHECKS = 1");
-
+  await verifyTestDatabase(connection);
   await connection.query("INSERT INTO students (student_id, full_name) VALUES ('2026001','Original student'),('TEST-OTHER','Other student')");
   await connection.query("INSERT INTO faculty (faculty_id, full_name) VALUES ('F001','Original faculty')");
   await connection.query("INSERT INTO courses (course_code, course_title, credits) VALUES ('CSE327','Software Engineering',3)");
@@ -62,21 +48,14 @@ async function prepare(connection) {
     assert(hasAccounts, "The legacy check needs the existing account tables.");
     return legacyAccounts(connection);
   }
-  const migration = readFileSync(path.join(__dirname, "../database/northstar_upgrade.sql"), "utf8");
-  assert(!/^\s*USE\b/im.test(migration));
-  if (!hasAccounts) await connection.query(migration);
   await connection.query(`INSERT INTO portal_users (user_id,full_name,role,password_salt,password_hash) VALUES
     ('2026001','Original Student Login','Student','salt',REPEAT('1',128)),
     ('F001','Original Faculty Login','Faculty','salt',REPEAT('2',128)),
     ('A001','Original Admin Login','Admin','salt',REPEAT('3',128))`);
   const [accounts] = await connection.query("SELECT * FROM portal_users ORDER BY user_id");
   const [[originalEnrollment]] = await connection.query("SELECT enrollment_id, enrolled_at FROM enrollments WHERE student_id='2026001'");
-  await connection.query(migration);
-  await connection.query(migration);
-  const phase2 = readFileSync(path.join(__dirname, "../database/northstar_phase2_upgrade.sql"), "utf8");
-  assert(!/^\s*USE\b/im.test(phase2));
-  await connection.query(phase2);
-  await connection.query(phase2);
+  await applyMigrations(connection);
+  await applyMigrations(connection);
   assert.deepEqual((await connection.query("SELECT * FROM portal_users ORDER BY user_id"))[0], accounts);
   assert.deepEqual((await connection.query("SELECT enrollment_id, enrolled_at FROM enrollments WHERE student_id='2026001'"))[0][0], originalEnrollment);
 
@@ -95,7 +74,7 @@ async function prepare(connection) {
 }
 
 async function start(app) {
-  const server = app.listen(Number(process.env.NORTHSTAR_TEST_PORT || 0));
+  const server = app.listen(0, "localhost");
   await once(server, "listening");
   return server;
 }
@@ -104,19 +83,17 @@ function stop(server) {
   return new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 }
 
-async function main() {
-  assert(!source.startsWith("northstar_test_"), "Use the starter database as the read-only schema source.");
-  const connection = await mysql.createConnection({ ...database, multipleStatements: true, dateStrings: true });
+async function main(connection, context) {
+  const { frontendOrigin } = require("./config/env");
   let server;
   let restarted;
   let pool;
   try {
     const demo = await prepare(connection);
-    process.env.DB_NAME = schema;
-    delete require.cache[require.resolve("./config/env")];
+    await context.test("MariaDB rejects invalid records and rolls back a transaction", () => checkDatabaseIntegrity(connection));
     const app = require("./server");
     pool = require("./config/db");
-    assert.equal((await pool.query("SELECT DATABASE() AS name"))[0][0].name, schema);
+    await verifyTestDatabase(pool);
     server = await start(app);
     const port = server.address().port;
 
@@ -131,8 +108,9 @@ async function main() {
         body: body && JSON.stringify(body),
       });
       const json = await response.json();
-      assert.equal(response.status, status, `${method} ${endpoint}: ${JSON.stringify(json)}`);
-      return { data: json, cookie: response.headers.get("set-cookie"), headers: response.headers };
+      assert([status].flat().includes(response.status), `${method} ${endpoint}: expected ${status}, got ${response.status}: ${json.message || ""}`);
+      assert.equal(json.success, response.ok);
+      return { data: json, status: response.status, cookie: response.headers.get("set-cookie"), headers: response.headers };
     }
 
     async function signIn(index, password, role) {
@@ -204,6 +182,26 @@ async function main() {
       console.log("Passed all three logins and dashboards before upgrade, empty records, missing profile, enrollment, drop guard, attendance, grades and Admin section creation.");
       return;
     }
+    for (const [index, role] of ["Student", "Faculty", "Admin"].entries()) {
+      for (const [userId, password] of [[demo[index].id, "wrong"], ["QA-UNKNOWN-ID", role + "@123"]]) {
+        await api("/api/auth/login", { method: "POST", body: { userId, password, role }, status: 401 });
+      }
+    }
+    const protectedRoutes = [
+      ["POST", "/api/admin/sections"], ["PATCH", "/api/admin/sections/QA"],
+      ["PUT", "/api/admin/directory/students/QA"], ["PATCH", "/api/admin/directory/faculty/QA/account"],
+      ["PUT", "/api/admin/courses/QA"], ["PATCH", "/api/admin/courses/QA/availability"],
+      ["PATCH", "/api/admin/student-payments/QA"], ["POST", "/api/admin/faculty-payments"],
+      ["PATCH", "/api/admin/faculty-payments/QA"],
+    ];
+    for (const [method, endpoint] of protectedRoutes) {
+      await api(endpoint, { method, body: {}, status: 401 });
+      for (const cookie of [student, faculty]) await api(endpoint, { method, body: {}, cookie, status: 403 });
+    }
+    if (process.argv.includes("--performance")) {
+      await context.test("Lightweight API and database baseline", () =>
+        measurePortal(connection, api, { userId: studentId, password: "Student@123", role: "Student" }, student));
+    }
     await api("/api/profiles/me", { cookie: student, method: "PATCH", body: { department: "Unauthorized" }, status: 400 });
     await api("/api/profiles/me", { cookie: student, method: "PATCH", body: { email: "invalid" }, status: 400 });
     await api("/api/profiles/me", { cookie: student, method: "PATCH", body: { email: "student@example.test", phone: "+880 1234" } });
@@ -227,6 +225,10 @@ async function main() {
     const [section] = (await snapshot(faculty)).sections;
     assert(section);
     const sectionPath = `/api/sections/${section.id}`;
+    await api("/api/registrations", { cookie: student, method: "POST",
+      body: { sectionIds: [section.id, "zz-MISSING"] }, status: 404 });
+    const [[afterRollback]] = await connection.execute("SELECT COUNT(*) AS count FROM enrollments WHERE student_id = ?", [studentId]);
+    assert.equal(afterRollback.count, 0);
     await api("/api/registrations", { cookie: student, method: "POST", body: { studentId: "TEST-OTHER", sectionIds: [section.id] }, status: 403 });
     await api("/api/admin/sections", { cookie: faculty, method: "POST", body: {}, status: 403 });
     await api("/api/sections/LEGACY/grades", { cookie: faculty, method: "PUT", body: { grades: {}, publish: false }, status: 403 });
@@ -249,23 +251,48 @@ async function main() {
     await api(`${sectionPath}/attendance`, { cookie: faculty, method: "PUT", body: { date, marks: { [studentId]: "Present" } } });
     await api(`${sectionPath}/attendance`, { cookie: faculty, method: "PUT", body: { date, marks: { [studentId]: "Late" } } });
     assert.deepEqual((await snapshot(student)).attendance.map(item => item.marks[studentId]), ["Late"]);
+    const change = (await snapshot(faculty)).activityHistory.find(item =>
+      item.action === "Attendance saved" && item.newValue?.[studentId] === "Late");
+    assert.equal(change.actorId, facultyId);
+    assert.equal(change.previousValue[studentId], "Present");
+    assert.ok(Number.isFinite(Date.parse(change.timestamp)));
+    await api("/api/sections/LEGACY/attendance", { cookie: faculty, method: "PUT",
+      body: { date, marks: {} }, status: 403 });
+    assert.deepEqual((await connection.execute(`
+      SELECT m.attendance_status FROM attendance_marks m JOIN attendance_sessions s USING (attendance_id)
+      WHERE s.section_id = ? AND s.session_date = ? AND m.student_id = ?`, [section.id, date, studentId]))[0],
+    [{ attendance_status: "Late" }]);
+    await api(`${sectionPath}/attendance`, { cookie: faculty, method: "PUT",
+      body: { date: "2025-02-30", marks: { [studentId]: "Present" } }, status: 400 });
     await api(dropPath, { cookie: student, method: "PATCH", body: {}, status: 409 });
     await api(`${sectionPath}/grades`, { cookie: faculty, method: "PUT", body: { grades: { [studentId]: "A" }, publish: false } });
+    await api(`${sectionPath}/grades`, { cookie: faculty, method: "PUT", body: { grades: { [studentId]: "Invalid grade" }, publish: false }, status: 400 });
+    assert.equal((await connection.execute("SELECT grade FROM draft_grades WHERE section_id = ? AND student_id = ?", [section.id, studentId]))[0][0].grade, "A");
     assert.equal((await snapshot(student)).draftGrades.length, 0);
     assert.equal((await snapshot(student)).publishedGrades.length, 0);
+    assert.deepEqual((await snapshot(student)).academicSummaries.map(item => [item.studentId, item.cgpa]), [[studentId, null]]);
     await api(`${sectionPath}/grades`, { cookie: faculty, method: "PUT", body: { grades: { [studentId]: "A" }, publish: true } });
     assert.equal((await snapshot(student)).publishedGrades[0].grades[studentId], "A");
+    assert.deepEqual((await snapshot(student)).academicSummaries.map(item => [item.studentId, item.cgpa, item.completedCredits]),
+      [[studentId, 4, 3]]);
+    assert.deepEqual((await snapshot(faculty)).academicSummaries, []);
+    assert.equal((await connection.execute("SELECT grade FROM published_grades WHERE section_id = ? AND student_id = ?", [section.id, studentId]))[0][0].grade, "A");
     await api(`${sectionPath}/grades`, { cookie: faculty, method: "PUT", body: { grades: {}, publish: false }, status: 409 });
 
     await api("/api/admin/student-payments/TEST-TUITION", { cookie: admin, method: "PATCH", body: { status: "Verified", note: "Confirmed" } });
     assert.equal((await snapshot(student)).studentPayments[0].status, "Verified");
+    assert.equal((await connection.execute("SELECT payment_status FROM student_payments WHERE payment_id = ?", ["TEST-TUITION"]))[0][0].payment_status, "Verified");
+    await api("/api/admin/student-payments/TEST-TUITION", { cookie: admin, method: "PATCH",
+      body: { status: "Verified", note: "Repeated review" }, status: 409 });
+    await api("/api/admin/student-payments/PRIVATE-TUITION", { cookie: admin, method: "PATCH",
+      body: { status: "Rejected", note: "Fictional rejection" } });
     const submission = { amount: "125.50", date, reference: "NORTHSTAR-TEST-REF" };
     await api("/api/students/me/payments", { cookie: faculty, method: "POST", body: submission, status: 403 });
     await api("/api/students/me/payments", { cookie: student, method: "POST", body: { ...submission, status: "Verified" }, status: 400 });
-    const paymentAttempts = await Promise.allSettled([submission, { ...submission, reference: submission.reference.toLowerCase() }]
-      .map(body => api("/api/students/me/payments", { cookie: student, method: "POST", body })));
-    assert.equal(paymentAttempts.filter(result => result.status === "fulfilled").length, 1);
-    const submittedId = paymentAttempts.find(result => result.status === "fulfilled").value.data.paymentId;
+    const paymentAttempts = await Promise.all([submission, { ...submission, reference: submission.reference.toLowerCase() }]
+      .map(body => api("/api/students/me/payments", { cookie: student, method: "POST", body, status: [200, 409] })));
+    assert.deepEqual(paymentAttempts.map(result => result.status).sort(), [200, 409]);
+    const submittedId = paymentAttempts.find(result => result.status === 200).data.paymentId;
     assert.equal((await snapshot(admin)).studentPayments.find(item => item.id === submittedId).status, "Pending");
     await api(`/api/admin/student-payments/${submittedId}`, { cookie: student, method: "PATCH", body: { status: "Verified", note: "Confirmed" }, status: 403 });
     await api(`/api/admin/student-payments/${submittedId}`, { cookie: admin, method: "PATCH", body: { status: "Verified", note: "Confirmed" } });
@@ -273,11 +300,19 @@ async function main() {
     await api("/api/admin/directory/students/TEST-NEW", { cookie: admin, method: "PUT", body: { name: "New student" } });
     await api("/api/admin/directory/students/TEST-NEW", { cookie: admin, method: "PUT", body: { name: "Duplicate", mode: "create" }, status: 409 });
     await api("/api/admin/directory/faculty/TEST-F", { cookie: admin, method: "PUT", body: { name: "New faculty", designation: "Lecturer" } });
+    const coursePath = "/api/admin/courses/TEST-RACE";
+    await api(coursePath, { cookie: admin, method: "PUT", body: { title: "Bad Credit", credits: true }, status: 400 });
+    await api("/api/admin/sections", { cookie: admin, method: "POST",
+      body: { code: "TEST-RACE", title: "Bad Capacity", section: "1", capacity: [2] }, status: 400 });
+    const courseCreates = await Promise.all(["First course", "Second course"].map(title =>
+      api(coursePath, { cookie: admin, method: "PUT", body: { title, credits: 3, mode: "create" }, status: [200, 409] })));
+    assert.deepEqual(courseCreates.map(result => result.status).sort(), [200, 409]);
     await api("/api/admin/courses/TEST101", { cookie: admin, method: "PUT", body: { title: "Test Course", credits: 3 } });
     const created = await api("/api/admin/sections", { cookie: admin, method: "POST",
       body: { code: "TEST101", title: "Test Course", section: "1", capacity: 1, schedule: "Mon 9 AM", room: "A1" } });
     const createdId = created.data.sectionId;
     await api(`/api/admin/sections/${createdId}`, { cookie: admin, method: "PATCH", body: { facultyId } });
+    assert.equal((await connection.execute("SELECT faculty_id FROM sections WHERE section_id = ?", [createdId]))[0][0].faculty_id, facultyId);
     assert((await snapshot(faculty)).sections.some(item => item.id === createdId && item.room === "A1"));
     const availabilityPath = "/api/admin/courses/TEST101/availability";
     await api(availabilityPath, { cookie: admin, method: "PATCH", body: { active: false } });
@@ -286,10 +321,26 @@ async function main() {
     await api("/api/registrations", { cookie: admin, method: "POST", body: { studentId: "TEST-NEW", sectionIds: [createdId] }, status: 409 });
     await api(availabilityPath, { cookie: admin, method: "PATCH", body: { active: true } });
     assert((await snapshot(student)).sections.some(item => item.id === createdId && item.enrolled === 0));
-    const race = await Promise.allSettled(["TEST-NEW", "TEST-OTHER"].map(id =>
-      api("/api/registrations", { cookie: admin, method: "POST", body: { studentId: id, sectionIds: [createdId] } })));
-    assert.equal(race.filter(result => result.status === "fulfilled").length, 1);
-    assert.match(race.find(result => result.status === "rejected").reason.message, /Section is full/);
+    const race = await Promise.all(["TEST-NEW", "TEST-OTHER"].map(id =>
+      api("/api/registrations", { cookie: admin, method: "POST", body: { studentId: id, sectionIds: [createdId] }, status: [200, 409] })));
+    assert.deepEqual(race.map(result => result.status).sort(), [200, 409]);
+    assert.match(race.find(result => result.status === 409).data.message, /Section is full/);
+    const [[seat]] = await connection.execute("SELECT COUNT(*) AS count FROM enrollments WHERE section_id = ? AND dropped_at IS NULL", [createdId]);
+    assert.equal(seat.count, 1);
+    const sectionChange = { id: createdId, code: "TEST101", title: "Test Course", section: "1" };
+    await api("/api/admin/sections", { cookie: admin, method: "POST", body: { ...sectionChange, capacity: 2 } });
+    const waitingStudent = ["TEST-NEW", "TEST-OTHER"][race.findIndex(result => result.status === 409)];
+    const resizeRace = await Promise.all([
+      api("/api/admin/sections", { cookie: admin, method: "POST", body: { ...sectionChange, capacity: 1 }, status: [200, 409] }),
+      api("/api/registrations", { cookie: admin, method: "POST", body: { studentId: waitingStudent, sectionIds: [createdId] }, status: [200, 409] }),
+    ]);
+    assert.deepEqual(resizeRace.map(result => result.status).sort(), [200, 409]);
+    const [[{ capacity, count, schedule }]] = await connection.execute(`
+      SELECT capacity, schedule_text AS schedule,
+             (SELECT COUNT(*) FROM enrollments e WHERE e.section_id = s.section_id AND dropped_at IS NULL) AS count
+      FROM sections s WHERE section_id = ?`, [createdId]);
+    assert.equal(count, capacity);
+    assert.equal(schedule, "Mon 9 AM");
     const payroll = await api("/api/admin/faculty-payments", { cookie: admin, method: "POST",
       body: { facultyId, month: "2025-01", type: "Honorarium", basic: "1000", allowance: "0", deduction: "0" } });
     const payment = payroll.data.paymentId;
@@ -297,7 +348,11 @@ async function main() {
       body: { facultyId, month: "2025-01", type: "Honorarium", basic: "1000", allowance: "0", deduction: "0" }, status: 409 });
     await api(`/api/admin/faculty-payments/${payment}`, { cookie: admin, method: "PATCH", body: { date, reference: "PAYROLL-TEST" } });
     assert((await snapshot(faculty)).facultyPayments.some(item => item.id === payment && item.status === "Paid"));
-    assert((await snapshot(admin)).activityHistory.some(item => item.actorId === demo[2].id && item.action === "Payment verified"));
+    assert.equal((await connection.execute("SELECT payment_status FROM faculty_payments WHERE faculty_payment_id = ?", [payment]))[0][0].payment_status, "Paid");
+    const activity = (await snapshot(admin)).activityHistory.find(item =>
+      item.actorId === demo[2].id && item.action === "Payment verified");
+    assert.equal(activity.actorRole, "Admin");
+    assert.ok(Number.isFinite(Date.parse(activity.timestamp)));
 
     await stop(server);
     server = undefined;
@@ -331,6 +386,12 @@ async function main() {
              (SELECT COUNT(*) FROM enrollments WHERE section_id LIKE 'NSP2-%') AS enrollments,
              (SELECT COUNT(*) FROM activity_history WHERE target_type = 'Demo' AND target_id = 'NSP2') AS activities`);
     assert.deepEqual(fixtures, { sections: 3, enrollments: 4, activities: 1 });
+    await context.test("Prerequisites and timetable conflicts protect transactional enrollment", async () => {
+      const practiceStudent = (await api("/api/auth/login", {
+        method: "POST", body: { userId: practice[3].id, password: "Student@123", role: "Student" },
+      })).cookie.split(";")[0];
+      await checkEnrollmentRules(connection, api, practiceStudent, practice[3].id, admin);
+    });
     console.log("Passed both migrations twice, preservation, demo login and repeatable fixtures, role checks, profile edits, account status, course availability, registration race and history, academics, payment submission and duplicate protection, auditing and restart checks.");
   } finally {
     if (server) await stop(server);
@@ -340,11 +401,10 @@ async function main() {
       await exited;
     }
     if (pool) await pool.end();
-    await connection.end();
   }
 }
 
-main().catch(error => {
-  console.error(error);
-  process.exitCode = 1;
+process.env.NODE_ENV = "test";
+test("MySQL-backed HTTP, migration, persistence and cross-actor workflows", { timeout: 90000 }, async context => {
+  await withFixture(connection => main(connection, context), { migrate: !legacyMode });
 });

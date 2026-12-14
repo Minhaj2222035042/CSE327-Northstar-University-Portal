@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!.env.test.example
 
 # Node dependencies
 node_modules/
@@ -12,6 +13,8 @@ dist/
 **/dist/
 build/
 coverage/
+playwright-report/
+test-results/
 
 # Log files
 *.log

@@ -20,16 +20,15 @@ npm.cmd --prefix frontend run dev -- --host localhost --strictPort
 
 Open the portal at <http://localhost:5173>. Check the API at <http://localhost:4000/> and its database connection at <http://localhost:4000/api/health>.
 
-The dashboards work with the existing XAMPP schema. The [database upgrades](DATABASE_SETUP.md) enable course drops that preserve enrollment history, section terms, invoice records, advisor prerequisites and course-wide availability. See the [feature audit](DATABASE_INTEGRATION_AUDIT.md), [API contract](API_DOCUMENTATION.md), [database schema](DATABASE_SCHEMA.md), [demo credentials](DEMO_LOGIN.md) and [test report](TEST_REPORT.md).
+React sends credentialed requests to the Express API using `VITE_API_URL`. Express verifies the session and role, applies enrollment and academic rules, and reads or writes the shared MariaDB database. The [database upgrades](docs/DATABASE_SETUP.md) enable course drops that preserve enrollment history, section terms, invoice records, configured prerequisites and course-wide availability. See the [project audit](docs/PROJECT_AUDIT.md), [API contract](docs/API_DOCUMENTATION.md), [database schema](DATABASE_SCHEMA.md), [demo credentials](DEMO_LOGIN.md) and [Phase 3 completion report](docs/PHASE_3_COMPLETION_REPORT.md).
 
-## Checks
+## Phase 3 testing
 
 ```powershell
 npm.cmd --prefix frontend test
+npm.cmd --prefix backend test
 npm.cmd --prefix frontend run lint
 npm.cmd --prefix frontend run build
-node backend/checkIntegration.js
-node backend/checkIntegration.js --legacy
 ```
 
-The integration script reads schema definitions from the configured database and creates a separate, uniquely named test database for all fixtures and write tests.
+The API integration and Chromium suites reset an explicitly configured `northstar_portal_test_db`. Follow the [PowerShell testing guide](TESTING_GUIDE.md) before running them. See the [test plan](PHASE3_TEST_PLAN.md), [execution report](docs/TEST_REPORT.md), [remaining backlog](docs/REMAINING_BACKLOG.md), and [Phase 4 readiness](docs/PHASE_4_READINESS.md).

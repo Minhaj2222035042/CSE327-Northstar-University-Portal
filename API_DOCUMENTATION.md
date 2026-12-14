@@ -1,5 +1,7 @@
 # Northstar REST API
 
+The [current Phase 3 API documentation](docs/API_DOCUMENTATION.md) includes registration validation and academic summaries.
+
 Local base URL is `http://localhost:4000/api`. Send JSON with `Content-Type: application/json` for requests with a body. The browser sends cookies with `credentials: "include"`. The configured Vite origin is allowed. Session cookies are HttpOnly, SameSite=Lax, and Secure in production. Sessions last eight hours.
 
 ## Endpoints

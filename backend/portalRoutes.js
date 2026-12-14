@@ -4,8 +4,10 @@ const db = require("./config/db");
 const { requireSession } = require("./authRoutes");
 const { loadPortal, query } = require("./portalData");
 const { portalSchema } = require("./portalSchema");
+const { conflictingSection } = require("./enrollmentRules");
+const { gradePoints } = require("./academicSummary");
 
-const allowedGrades = new Set(["A", "A-", "B+", "B", "B-", "C+", "C", "C-", "D+", "D", "F"]);
+const allowedGrades = new Set(Object.keys(gradePoints));
 const allowedMarks = new Set(["Present", "Late", "Absent"]);
 
 function requireCondition(condition, message, status = 400) {
@@ -128,7 +130,31 @@ async function lockStudent(connection, id) {
   return student.student_id;
 }
 
-async function changeEnrollment(connection, user, studentId, id, dropping, { enrollmentDrops, courseAvailability }) {
+async function validateEnrollmentRules(connection, studentId, section, schema) {
+  if (schema.advisorRules) {
+    const rules = await query(connection,
+      "SELECT prerequisite_code FROM advisor_rules WHERE course_code = ? ORDER BY prerequisite_code", [section.course_code]);
+    if (rules.length) {
+      const completed = await query(connection, `
+        SELECT DISTINCT s.course_code FROM published_grades g JOIN sections s USING (section_id)
+        WHERE g.student_id = ? AND g.grade NOT IN ('', 'F')`, [studentId]);
+      const passed = new Set(completed.map(course => course.course_code.toUpperCase()));
+      const missing = rules.map(rule => rule.prerequisite_code).filter(code => !passed.has(code.toUpperCase()));
+      requireCondition(!missing.length, `Missing prerequisite: ${missing.join(", ")}.`, 409);
+    }
+  }
+
+  const enrolled = await query(connection, `
+    SELECT s.section_id, s.course_code, s.schedule_text, ${schema.sectionTerms ? "s.semester" : "NULL AS semester"}
+    FROM enrollments e JOIN sections s USING (section_id)
+    WHERE e.student_id = ? AND s.is_active = 1${schema.enrollmentDrops ? " AND e.dropped_at IS NULL" : ""}
+    ORDER BY s.section_id`, [studentId]);
+  const conflict = conflictingSection(section, enrolled);
+  requireCondition(!conflict, `Schedule conflicts with ${conflict?.course_code}.`, 409);
+}
+
+async function changeEnrollment(connection, user, studentId, id, dropping, schema) {
+  const { enrollmentDrops, courseAvailability } = schema;
   const section = await sectionForUpdate(connection, id);
   id = section.section_id;
   const state = await academicState(connection, id);
@@ -156,6 +182,7 @@ async function changeEnrollment(connection, user, studentId, id, dropping, { enr
     requireCondition(!duplicate, "Student is already enrolled in this course.", 409);
     const roster = await activeRoster(connection, id, enrollmentDrops);
     requireCondition(roster.length < section.capacity, "Section is full.", 409);
+    await validateEnrollmentRules(connection, studentId, section, schema);
     if (prior) {
       await query(connection, "UPDATE enrollments SET dropped_at = NULL WHERE student_id = ? AND section_id = ?", [studentId, id]);
     } else {
@@ -250,7 +277,7 @@ router.post("/admin/sections", requireSession, mutation(async (connection, req) 
   const semester = text(body.semester ?? "", 40, "semester", true) || null;
   const { enrollmentDrops, sectionTerms } = await portalSchema(connection);
   requireCondition(sectionTerms || !semester, "Saving a section term requires the Northstar database upgrade. Contact the portal administrator.", 409);
-  const capacity = Number(body.capacity);
+  const capacity = ["number", "string"].includes(typeof body.capacity) ? Number(body.capacity) : NaN;
   requireCondition(Number.isInteger(capacity) && capacity > 0 && capacity <= 2147483647, "Capacity must be a positive integer.");
   const old = body.id ? await sectionForUpdate(connection, text(body.id, 40, "section ID")) : null;
   if (old) {
@@ -414,13 +441,16 @@ router.put("/admin/courses/:code", requireSession, mutation(async (connection, r
   authorize(req.user, "Admin");
   const id = text(req.params.code, 20, "course code").toUpperCase();
   const title = text(req.body?.title, 180, "course title");
-  const credits = req.body.credits === "" || req.body.credits === null ? null : Number(req.body.credits);
+  const input = req.body.credits;
+  const credits = input === "" || input === null ? null
+    : ["number", "string"].includes(typeof input) ? Number(input) : NaN;
   requireCondition(credits === null || (Number.isFinite(credits) && credits >= 0 && credits <= 99.9 &&
     Number.isInteger(credits * 10)), "Credits must be between 0 and 99.9 with at most one decimal place.");
   const [old] = await query(connection, "SELECT * FROM courses WHERE course_code = ? FOR UPDATE", [id]);
   checkEditMode(req.body.mode, old);
-  await query(connection, `INSERT INTO courses (course_code, course_title, credits) VALUES (?, ?, ?)
-    ON DUPLICATE KEY UPDATE course_title = VALUES(course_title), credits = VALUES(credits)`, [id, title, credits]);
+  const upsert = req.body.mode === "create" ? "" :
+    " ON DUPLICATE KEY UPDATE course_title = VALUES(course_title), credits = VALUES(credits)";
+  await query(connection, `INSERT INTO courses (course_code, course_title, credits) VALUES (?, ?, ?)${upsert}`, [id, title, credits]);
   await audit(connection, req.user, { action: old ? "Course updated" : "Course created", type: "Course", id,
     previousValue: old, newValue: { title, credits } });
 }));

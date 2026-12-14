@@ -1,4 +1,5 @@
 const { portalSchema } = require("./portalSchema");
+const { gradePoints, studentAcademicSummaries } = require("./academicSummary");
 
 async function query(connection, sql, values = []) {
   const [rows] = await connection.execute(sql, values);
@@ -111,6 +112,11 @@ async function loadPortal(connection, user) {
       ? " JOIN sections s ON h.section_id = s.section_id WHERE s.faculty_id = ? AND h.source IN ('Faculty', 'Admin') AND h.target_type = 'Section' AND h.activity_type IN ('Attendance saved', 'Grade draft saved', 'Grades published')"
       : "") + " ORDER BY h.activity_id DESC LIMIT 500", faculty ? [id] : []);
 
+  const catalogSections = sections.map(section => ({
+    ...section, active: Boolean(section.active), courseActive: Boolean(section.courseActive), enrolled: Number(section.enrolled),
+    academicLocked: Boolean(section.academicLocked),
+    credits: section.credits === null ? null : Number(section.credits),
+  }));
   return {
     version: 2,
     capabilities: schema,
@@ -118,11 +124,7 @@ async function loadPortal(connection, user) {
     students: admin ? students.map(profile => ({ ...profile, accountActive: accountStatus.get(`Student:${profile.id}`) ?? null })) : students,
     faculty: admin ? facultyRows.map(profile => ({ ...profile, accountActive: accountStatus.get(`Faculty:${profile.id}`) ?? null })) : facultyRows,
     courses: courses.map(course => ({ ...course, active: Boolean(course.active), credits: course.credits === null ? null : Number(course.credits) })),
-    sections: sections.map(section => ({
-      ...section, active: Boolean(section.active), courseActive: Boolean(section.courseActive), enrolled: Number(section.enrolled),
-      academicLocked: Boolean(section.academicLocked),
-      credits: section.credits === null ? null : Number(section.credits),
-    })),
+    sections: catalogSections,
     enrollments,
     enrollmentHistory,
     attendance: records(marks, "id", "marks", "mark", row => ({ date: row.date })),
@@ -130,6 +132,8 @@ async function loadPortal(connection, user) {
     publishedGrades: records(published, "sectionId", "grades", "grade", row => ({
       semester: row.semester, publishedAt: row.publishedAt,
     })),
+    gradePoints,
+    academicSummaries: faculty ? [] : studentAcademicSummaries(students, catalogSections, enrollments, published),
     studentPayments: studentPayments.map(payment => ({ ...payment, amount: Number(payment.amount) })),
     studentInvoices: studentInvoices.map(invoice => ({ ...invoice, amount: Number(invoice.amount) })),
     facultyPayments: facultyPayments.map(payment => ({

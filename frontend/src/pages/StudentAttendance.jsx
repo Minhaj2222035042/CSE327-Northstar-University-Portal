@@ -159,6 +159,19 @@ export default function StudentAttendance({ liveRecords = [] }) {
                     </p>
                   </div>
                 </div>
+                {course.sessions?.length > 0 && (
+                  <details className="mt-4 border-t border-slate-200 pt-3 text-sm">
+                    <summary className="cursor-pointer font-semibold text-cyan-800">Session history</summary>
+                    <ul className="mt-2 divide-y divide-slate-100">
+                      {course.sessions.map(session => (
+                        <li className="flex justify-between gap-3 py-2" key={session.date}>
+                          <time dateTime={session.date}>{session.date}</time>
+                          <span>{session.status}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
               </article>
             );
           })}

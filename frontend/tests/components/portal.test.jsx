@@ -1,0 +1,301 @@
+// @vitest-environment jsdom
+import { afterEach, expect, test, vi } from "vitest";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import "@testing-library/jest-dom/vitest";
+import userEvent from "@testing-library/user-event";
+import AuthProvider from "../../src/context/AuthContext.jsx";
+import AuthenticatedPortalRoot from "../../src/AuthenticatedPortalRoot.jsx";
+import LoginPage from "../../src/pages/LoginPage.jsx";
+import { PortalContext } from "../../src/context/portalContext.js";
+import CourseRegistration from "../../src/pages/CourseRegistration.jsx";
+import FacultyPortal from "../../src/pages/FacultyPortal.jsx";
+import StudentBilling from "../../src/pages/StudentBilling.jsx";
+
+const student = { id: "QA-STUDENT", name: "Fictional Student", role: "Student" };
+const faculty = { id: "QA-FACULTY", name: "Fictional Faculty", role: "Faculty" };
+const admin = { id: "QA-ADMIN", name: "Fictional Admin", role: "Admin" };
+const section = {
+  id: "QA-1", code: "QA101", title: "Quality Assurance", credits: 3, section: "1",
+  capacity: 20, enrolled: 1, active: true, courseActive: true, facultyId: faculty.id,
+  semester: "QA Term", schedule: "Mon 10:00 AM",
+};
+
+function snapshot() {
+  return {
+    version: 2, students: [student], faculty: [faculty], sections: [section],
+    courses: [{ code: section.code, title: section.title, credits: 3, active: true }],
+    enrollments: [{ studentId: student.id, sectionId: section.id }],
+    enrollmentHistory: [], attendance: [{ sectionId: section.id, date: "2025-01-15", marks: { [student.id]: "Present" } }],
+    draftGrades: [], publishedGrades: [], studentPayments: [], studentInvoices: [],
+    facultyPayments: [], activityHistory: [], advisorRules: [],
+    capabilities: { enrollmentDrops: true, courseAvailability: true, invoices: true },
+  };
+}
+
+function reply(body, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+const success = fields => reply({ success: true, ...fields });
+const failure = (message, status) => reply({ success: false, message }, status);
+
+function mount(api) {
+  const fetch = vi.fn((url, options) => api(new URL(url).pathname, options));
+  vi.stubGlobal("fetch", fetch);
+  render(<AuthProvider><AuthenticatedPortalRoot /></AuthProvider>);
+  return { user: userEvent.setup(), fetch };
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+test("login validates blank ID and displays a rejected sign-in", async () => {
+  const signIn = vi.fn().mockRejectedValue(new Error("Invalid credentials"));
+  const user = userEvent.setup();
+  render(<LoginPage onLogin={signIn} />);
+  await user.type(screen.getByLabelText("University ID"), "   ");
+  await user.type(screen.getByLabelText("Password"), "fictional");
+  await user.click(screen.getByRole("button", { name: "Sign In" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Please enter your ID");
+  expect(signIn).not.toHaveBeenCalled();
+  await user.clear(screen.getByLabelText("University ID"));
+  await user.type(screen.getByLabelText("University ID"), student.id);
+  await user.selectOptions(screen.getByLabelText("Role"), "Student");
+  await user.click(screen.getByRole("button", { name: "Sign In" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Invalid credentials");
+  expect(signIn).toHaveBeenCalledWith({ userId: student.id, password: "fictional", role: "Student" });
+});
+
+test("guest session restoration guards the dashboard and rejects unexpected account roles", async () => {
+  const { fetch } = mount(() => success({ user: { ...student, role: "Other" } }));
+  expect(screen.getByRole("status")).toHaveTextContent("Checking your session");
+  expect(await screen.findByRole("button", { name: "Sign In" })).toBeVisible();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test("a successful fresh sign-in shows pending feedback and opens the account's role", async () => {
+  let finish;
+  const signIn = new Promise(resolve => { finish = resolve; });
+  const { user } = mount(path => {
+    if (path === "/api/auth/me") return failure("Sign in to continue.", 401);
+    if (path === "/api/auth/login") return signIn;
+    return success({ data: snapshot() });
+  });
+  await user.type(await screen.findByLabelText("University ID"), faculty.id);
+  await user.type(screen.getByLabelText("Password"), "fictional");
+  await user.click(screen.getByRole("button", { name: "Sign In" }));
+  expect(screen.getByRole("button", { name: "Signing in..." })).toBeDisabled();
+  finish(success({ user: faculty }));
+  expect(await screen.findByRole("navigation", { name: "Faculty navigation" })).toBeVisible();
+});
+
+test("dashboard error allows Retry and Back to Login even when logout fails", async () => {
+  let attempts = 0;
+  const { user, fetch } = mount(async path => {
+    if (path === "/api/auth/me") return success({ user: student });
+    if (path.endsWith("/logout")) return failure("Offline", 503);
+    attempts++;
+    return failure("The portal could not complete the request.", 503);
+  });
+  expect(await screen.findByRole("alert")).toHaveTextContent("could not complete the request");
+  await user.click(screen.getByRole("button", { name: "Retry", exact: true }));
+  expect(attempts).toBe(2);
+  await user.click(screen.getByRole("button", { name: "Back to Login" }));
+  expect(await screen.findByRole("button", { name: "Sign In" })).toBeVisible();
+  expect(fetch.mock.calls.some(([url]) => url.endsWith("/logout"))).toBe(true);
+  expect(localStorage.getItem("northstar.auth.signedOut")).toBe("1");
+});
+
+test("retry replaces a failed response and session expiry returns to login", async () => {
+  const results = [success({ data: {} }), success({ data: snapshot() }), failure("Expired", 401)];
+  const { user } = mount(path => path === "/api/auth/me" ? success({ user: student }) : results.shift());
+  expect(await screen.findByRole("alert")).toHaveTextContent("incomplete dashboard data");
+  await user.click(screen.getByRole("button", { name: "Retry", exact: true }));
+  expect(await screen.findByRole("heading", { name: /Welcome, Fictional Student/ })).toBeVisible();
+  window.dispatchEvent(new Event("focus"));
+  expect(await screen.findByRole("button", { name: "Sign In" })).toBeVisible();
+});
+
+test("student pages render scoped records, support filtering and preserve empty states", async () => {
+  const data = snapshot();
+  data.studentInvoices = [{ id: "INV", studentId: student.id, amount: 650, status: "Pending", description: "Tuition" }];
+  const { user } = mount(path => path === "/api/auth/me" ? success({ user: student }) : success({ data }));
+  expect(await screen.findByRole("heading", { name: /Welcome, Fictional Student/ })).toBeVisible();
+  expect(screen.getByText("100.0%")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Admin Workspace/ })).toBeNull();
+  const navigate = name => user.click(screen.getByRole("button", { name }));
+  await navigate(/Course Catalog/);
+  expect(screen.getByRole("heading", { name: section.title })).toBeVisible();
+  await user.type(screen.getByPlaceholderText(/Search by course code/), "no match");
+  expect(screen.queryByRole("heading", { name: section.title })).toBeNull();
+  for (const [menu, content] of [
+    [/Registration/, /Course Registration/], [/Class Schedule/, /Class Schedule/],
+    [/Attendance/, /Attendance/], [/Grade Sheet/, /Grade Sheet/],
+    [/Course Advisor/, /Course Advisor/], [/Billing/, /Billing/], [/Profile/, /Fictional Student/],
+  ]) {
+    await navigate(menu);
+    expect(within(screen.getByRole("main")).getByRole("heading", { name: content, level: 2 })).toBeVisible();
+  }
+});
+
+test("faculty sees assigned academic and pay pages and can submit roster marks", async () => {
+  const { user, fetch } = mount((path, options) => {
+    if (path === "/api/auth/me") return success({ user: faculty });
+    if (options.method === "PUT") return success({});
+    return success({ data: snapshot() });
+  });
+  await screen.findByRole("button", { name: /Record Attendance/ });
+  await user.click(screen.getByRole("button", { name: /Record Attendance/ }));
+  await user.click(screen.getByRole("button", { name: "Mark All Present" }));
+  await user.click(screen.getByRole("button", { name: "Save Attendance" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Attendance saved");
+  const write = fetch.mock.calls.find(([url]) => url.endsWith("/QA-1/attendance"));
+  expect(JSON.parse(write[1].body)).toMatchObject({ facultyId: faculty.id, marks: { [student.id]: "Present" } });
+  for (const name of ["Assigned Sections", "Student Roster", "Grade Entry", "Payment History"]) {
+    await user.click(screen.getByRole("button", { name: new RegExp(name) }));
+    expect(within(screen.getByRole("main")).getByRole("heading", { name: new RegExp(name), level: 2 })).toBeVisible();
+  }
+});
+
+test("admin directory search filters records and logout restores sign-in", async () => {
+  const { user } = mount(path => path === "/api/auth/me" ? success({ user: admin }) : success({ data: snapshot() }));
+  const nav = await screen.findByRole("navigation", { name: "Admin pages" });
+  await user.click(within(nav).getByRole("button", { name: "Students", exact: true }));
+  expect(screen.getByText("Fictional Student (QA-STUDENT)")).toBeVisible();
+  await user.type(screen.getByRole("textbox", { name: "Search students" }), "missing");
+  expect(screen.queryByText("Fictional Student (QA-STUDENT)")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Logout" }));
+  expect(await screen.findByRole("button", { name: "Sign In" })).toBeVisible();
+});
+
+test("profile and billing forms send only their editable fields", async () => {
+  const writes = [];
+  const { user } = mount((path, options) => {
+    if (path === "/api/auth/me") return success({ user: student });
+    if (options.body) {
+      writes.push([options.method, path, JSON.parse(options.body)]);
+      return success({});
+    }
+    return success({ data: snapshot() });
+  });
+  await user.click(await screen.findByRole("button", { name: "Profile" }));
+  await user.type(screen.getByLabelText("Email"), "student@example.test");
+  await user.click(screen.getByRole("button", { name: "Save contact details" }));
+  expect(await screen.findByRole("status")).toHaveTextContent(/saved|updated/i);
+  await user.click(screen.getByRole("button", { name: "Billing" }));
+  await user.type(screen.getByLabelText("Amount (BDT)"), "125.50");
+  await user.type(screen.getByLabelText("Payment date"), "2025-02-01");
+  await user.type(screen.getByLabelText("Transaction reference"), "QA-PAYMENT");
+  await user.click(screen.getByRole("button", { name: "Submit for review" }));
+  expect(await screen.findByRole("status")).toHaveTextContent(/submitted/i);
+  expect(writes).toEqual([
+    ["PATCH", "/api/profiles/me", { email: "student@example.test", phone: "" }],
+    ["POST", "/api/students/me/payments", { amount: "125.50", date: "2025-02-01", reference: "QA-PAYMENT" }],
+  ]);
+});
+
+test("standalone registration distinguishes loading from an empty catalog", () => {
+  const registration = data => (
+    <PortalContext.Provider value={{ data, selectedStudentId: student.id }}>
+      <CourseRegistration />
+    </PortalContext.Provider>
+  );
+  const { rerender } = render(registration(null));
+  expect(screen.getByText("Loading courses from database...")).toBeVisible();
+  rerender(registration({ ...snapshot(), sections: [] }));
+  expect(screen.getByText("No courses found.")).toBeVisible();
+});
+
+test("standalone billing excludes another student's payments and invoices", () => {
+  const data = snapshot();
+  data.studentPayments = [
+    { id: "p1", studentId: student.id, amount: 100, reference: "QA-OWN", status: "Verified" },
+    { id: "p2", studentId: "OTHER", amount: 900, reference: "QA-PRIVATE", status: "Verified" },
+  ];
+  data.studentInvoices = [{ id: "i1", studentId: student.id, amount: 400, status: "Pending" }];
+  render(<PortalContext.Provider value={{ data, selectedStudentId: student.id }}><StudentBilling /></PortalContext.Provider>);
+  expect(screen.getByText("QA-OWN")).toBeVisible();
+  expect(screen.queryByText("QA-PRIVATE")).toBeNull();
+  expect(within(screen.getByText("Outstanding Balance").parentElement).getByText("BDT 400")).toBeVisible();
+});
+
+test("standalone Faculty portal reports an empty assignment list", () => {
+  const data = { ...snapshot(), sections: [] };
+  render(<PortalContext.Provider value={{ data, selectedFacultyId: faculty.id }}><FacultyPortal page="Dashboard" /></PortalContext.Provider>);
+  expect(screen.getByText("No assigned sections.")).toBeVisible();
+});
+
+test("advisor recommendations use the configured prerequisite and what-if selection", async () => {
+  const data = snapshot();
+  data.courses.push({ code: "QA202", title: "Advanced Testing", credits: 3, active: true });
+  data.advisorRules = [{ code: "QA202", prerequisite: "QA101", reason: "Finish the introductory course." }];
+  const { user } = mount(path => path === "/api/auth/me" ? success({ user: student }) : success({ data }));
+  await user.click(await screen.findByRole("button", { name: "Course Advisor" }));
+  await user.click(screen.getByRole("button", { name: "Generate Recommendations" }));
+  expect(within(screen.getByText("Eligible Courses").parentElement).getByText("0")).toBeVisible();
+  await user.click(screen.getByRole("checkbox", { name: "QA101" }));
+  await user.click(screen.getByRole("button", { name: "Generate Recommendations" }));
+  expect(within(screen.getByText("Eligible Courses").parentElement).getByText("1")).toBeVisible();
+});
+
+test("activity search and role filters preserve the recorded actor and action", async () => {
+  const data = snapshot();
+  data.activityHistory = [
+    { id: "1", actorRole: "Student", actorName: student.name, action: "Course registered", targetId: section.id, timestamp: "2025-01-15T09:00:00Z" },
+    { id: "2", actorRole: "Admin", actorName: admin.name, action: "Payment verified", targetId: "PAY", timestamp: "2025-01-15T09:15:00Z" },
+  ];
+  const { user } = mount(path => path === "/api/auth/me" ? success({ user: admin }) : success({ data }));
+  await user.click(await screen.findByRole("button", { name: "Activity History" }));
+  const activity = within(screen.getByRole("main"));
+  await user.selectOptions(activity.getByRole("combobox"), "Student");
+  expect(activity.getByRole("row", { name: /Fictional Student.*Course registered/ })).toBeVisible();
+  expect(activity.queryByText("Payment verified")).toBeNull();
+  await user.type(activity.getByPlaceholderText("Search activity"), "missing");
+  expect(activity.getByText("No matching activity records.")).toBeVisible();
+});
+
+test("Admin section form surfaces the API conflict and keeps changes available to retry", async () => {
+  const writes = [];
+  const { user } = mount((path, options) => {
+    if (path === "/api/auth/me") return success({ user: admin });
+    if (path === "/api/admin/sections") {
+      writes.push(JSON.parse(options.body));
+      return writes.length === 1 ? failure("That section already exists.", 409) : success({ sectionId: "QA-2" });
+    }
+    return success({ data: snapshot() });
+  });
+  const tabs = await screen.findByRole("navigation", { name: "Admin pages" });
+  await user.click(within(tabs).getByRole("button", { name: "Sections", exact: true }));
+  await user.type(screen.getByLabelText("Course code"), "QA102");
+  await user.type(screen.getByLabelText("Course title"), "Applied Testing");
+  await user.type(screen.getByLabelText("Section", { exact: true }), "2");
+  await user.click(screen.getByRole("button", { name: "Save section" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("That section already exists.");
+  expect(screen.getByLabelText("Course code")).toHaveValue("QA102");
+  await user.click(screen.getByRole("button", { name: "Save section" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Saved to portal records.");
+  expect(writes).toHaveLength(2);
+  expect(writes[1]).toMatchObject({ code: "QA102", title: "Applied Testing", section: "2", capacity: "30" });
+  expect(screen.getByLabelText("Course code")).toHaveValue("");
+});
+
+test("Faculty payroll filters by month and status and totals net payments", async () => {
+  const data = snapshot();
+  data.facultyPayments = [
+    { id: "salary", facultyId: faculty.id, month: "2025-02", type: "Salary", basic: 900, allowance: 100, deduction: 50, status: "Paid" },
+    { id: "bonus", facultyId: faculty.id, month: "2025-03", type: "Honorarium", basic: 300, allowance: 0, deduction: 20, status: "Pending" },
+  ];
+  const { user } = mount(path => path === "/api/auth/me" ? success({ user: faculty }) : success({ data }));
+  await user.click(await screen.findByRole("button", { name: "Payment History" }));
+  expect(screen.getByRole("status")).toHaveTextContent("2 records");
+  await user.selectOptions(screen.getByLabelText("Pay month"), "2025-03");
+  expect(screen.getByRole("status")).toHaveTextContent(/1 records.*BDT 280/);
+  await user.selectOptions(screen.getByLabelText("Payment status"), "Paid");
+  expect(screen.getByText(/No payments match/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(screen.getByRole("status")).toHaveTextContent(/2 records.*BDT 1,230/);
+});
+
+

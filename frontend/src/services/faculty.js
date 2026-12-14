@@ -1,6 +1,8 @@
+import { gradePoints, localDate } from "./academicPolicy.js";
+export { gradePoints, localDate } from "./academicPolicy.js";
+
 export const faculty = { id: 'F001', name: 'Demo Faculty' };
 export const studentId = '2026001';
-export const gradePoints = { A: 4, 'A-': 3.7, 'B+': 3.3, B: 3, 'B-': 2.7, 'C+': 2.3, C: 2, 'C-': 1.7, 'D+': 1.3, D: 1, F: 0 };
 const students = [{ id: studentId, name: 'Demo Student' }, { id: '2026002', name: 'Student Two' }, { id: '2026003', name: 'Student Three' }, { id: '2026004', name: 'Student Four' }];
 export const sections = [
  { id: 'CSE327-1', code: 'CSE327', title: 'Software Engineering', section: '1', facultyId: 'F001', credits: 3, schedule: 'Sun / Tue · 10:00–11:30', room: 'NAC 401', students },
@@ -11,10 +13,6 @@ export function assignedSection(id, actor = faculty.id) {
  const section = sections.find(s => s.id === id && s.facultyId === actor);
  if (!section) throw new Error('This section is not assigned to the faculty.');
  return section;
-}
-export function localDate() {
- const d = new Date();
- return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 }
 function log(state, section, kind, changes) {
  return [{ id: globalThis.crypto.randomUUID(), at: new Date().toISOString(), author: faculty.name, section, kind, changes }, ...state.history];

@@ -2,7 +2,7 @@ const express = require("express");
 const cors = require("cors");
 const { randomUUID } = require("node:crypto");
 const db = require("./config/db");
-const { port, frontendOrigin } = require("./config/env");
+const { port, frontendOrigin, testing } = require("./config/env");
 const authRoutes = require("./authRoutes");
 
 const app = express();
@@ -76,14 +76,23 @@ app.use((error, req, res, next) => {
   });
 });
 
-if (require.main === module) {
-  app.listen(port, error => {
+async function start() {
+  if (testing) await require("./config/testEnv").verifyTestDatabase(db);
+  app.listen(port, testing ? "localhost" : undefined, error => {
     if (error) {
       console.error("Backend startup failed:", error.message);
       process.exitCode = 1;
       return;
     }
     console.log(`Backend running at http://localhost:${port}`);
+  });
+}
+
+if (require.main === module) {
+  start().catch(error => {
+    console.error("Backend startup failed:", error.code || error.message);
+    process.exitCode = 1;
+    void db.end();
   });
 }
 
