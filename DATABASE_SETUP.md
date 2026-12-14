@@ -1,76 +1,25 @@
-# Database setup
+﻿# Database setup
 
-See the [current Phase 3 setup](docs/DATABASE_SETUP.md) for rollout prerequisites and the approved backup procedure.
+The only official setup file is [database/northstar_complete_setup.sql](database/northstar_complete_setup.sql). It creates and selects `northstar_portal_db` on XAMPP MariaDB and imports the fictional demo records. Use the file as tracked from `origin/main`. Web and Android both connect to Express, which is the only application that connects to MariaDB.
 
-## Verify XAMPP and the API
+## Import with phpMyAdmin
 
-Start **MySQL** in the XAMPP Control Panel. From the workspace root in PowerShell, check the existing database using read-only commands.
+1. Start **MySQL** and **Apache** from the XAMPP Control Panel. Open <http://localhost/phpmyadmin/>.
+2. On the server home page, use the **Databases** tab to check whether `northstar_portal_db` already exists. For an existing database, obtain the owner's confirmation before importing. The script creates missing objects and adds fields and fictional records. DDL and view replacement take effect as they run.
+3. Return to the server home page and click **Import**. Select **Choose File**, then select `database/northstar_complete_setup.sql` from the project. Use **SQL** as the format and **utf-8** as the file character set.
+4. Select **Import** or **Go**. Confirm phpMyAdmin reports success. Refresh the sidebar and select `northstar_portal_db`.
+5. Open the **SQL** tab and run the read-only checks below. A fresh setup has 16 tables and one view.
 
-```powershell
-$northstarMysql = 'C:\xampp\mysql\bin\mysql.exe'
-& $northstarMysql --no-defaults --protocol=TCP --host=localhost --port=3306 --user=root --database=northstar_portal_db --execute='SELECT DATABASE(), VERSION(); SHOW FULL TABLES;'
+```sql
+SELECT DATABASE();
+SHOW FULL TABLES;
+SHOW COLUMNS FROM enrollments LIKE 'dropped_at';
+SHOW COLUMNS FROM sections LIKE 'semester';
+SELECT user_id, role, is_active FROM portal_users ORDER BY role;
 ```
 
-The workspace was verified against XAMPP MariaDB 10.4.32. Its existing database is `northstar_portal_db`. The app loads `backend/.env` relative to the backend, regardless of the terminal's working directory. The example file records the local values. Change them if the XAMPP port, schema, login, or frontend origin differ on your machine.
+Use `backend/.env.example` for a fresh backend configuration. Keep `DB_NAME=northstar_portal_db` and enter your local credentials in the ignored `backend/.env` file. Start Express using `npm.cmd --prefix backend start`. Open <http://localhost:4000/api/health> and confirm its database name. Continue with the [web and Android startup commands](README.md) and [demo logins](DEMO_LOGIN.md).
 
-```powershell
-if (!(Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }
-if (!(Test-Path frontend/.env)) { Copy-Item frontend/.env.example frontend/.env }
-Invoke-RestMethod http://localhost:4000/
-Invoke-RestMethod http://localhost:4000/api/health
-```
+The official schema supports section availability, soft dropping, section terms, published grades, invoices and prerequisite rules. Its `courses` table has no course-wide availability field. Manage availability by archiving or restoring individual sections. Adding a course-wide field or changing official demo records requires approval and an upstream contract change. Existing installations with an extra legacy course flag retain backend compatibility.
 
-Start the backend first using the commands in the [README](README.md). The root route reports whether Express is running. The health route queries MariaDB and returns HTTP 503 with a connection error code and a diagnostic reference if the database is unavailable. Look up the reference in the backend terminal.
-
-If a development port is already occupied, identify its process before starting a second server.
-
-```powershell
-Get-NetTCPConnection -State Listen -LocalPort 3306,4000,5173 -ErrorAction SilentlyContinue |
-  Select-Object LocalAddress, LocalPort, OwningProcess
-```
-
-Use the same hostname in the browser and API URL. The defaults use `localhost` for both and allow credentials from `http://localhost:5173`.
-
-## Test the upgrade separately
-
-Use the [Phase 3 testing guide](TESTING_GUIDE.md) to configure the dedicated fixture database. The harness uses schema definitions from `northstar_portal_db` and writes fictional data to `northstar_portal_test_db`. It applies both upgrades, reapplies them to verify preservation, and seeds the practice dataset twice. The legacy command uses the same isolated target and requires a pre-upgrade source schema.
-
-## Apply the upgrade after approval
-
-The SQL expects the existing Northstar starter schema. The original `northstar_portal_xampp.sql` export was unavailable in this workspace. The migration was checked against the live XAMPP schema and a separate database created from its table and view definitions.
-
-After approving the live upgrade, first export a backup. Then pass the target database explicitly when importing the migration.
-
-```powershell
-$northstarDatabase = 'northstar_portal_db'
-$northstarMysql = 'C:\xampp\mysql\bin\mysql.exe'
-$northstarDump = 'C:\xampp\mysql\bin\mysqldump.exe'
-$northstarBackup = Join-Path $env:TEMP ('northstar-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.sql')
-& $northstarDump --no-defaults --protocol=TCP --host=localhost --port=3306 --user=root --single-transaction $northstarDatabase "--result-file=$northstarBackup"
-if ($LASTEXITCODE -ne 0) { throw 'Backup failed. Stop before importing the migration.' }
-
-foreach ($northstarMigration in @('database/northstar_upgrade.sql', 'database/northstar_phase2_upgrade.sql')) {
-  Get-Content -Raw $northstarMigration |
-    & $northstarMysql --no-defaults --protocol=TCP --host=localhost --port=3306 --user=root "--database=$northstarDatabase"
-  if ($LASTEXITCODE -ne 0) { throw "Migration failed: $northstarMigration" }
-}
-```
-
-The first migration adds account and session tables where needed, audit fields, a course term field, advisor rules, an invoice table, and the enrollment drop marker and index. Phase 2 adds course-wide availability and two payment lookup indexes. Existing academic and financial rows are preserved. Dropping a course marks the enrollment inactive and releases the seat. The enrollment can be restored before academic records lock the section.
-
-Demo account creation is separate from the migration. After approving those inserts on the target database, run the seed command. It reads its connection settings from `backend/.env` and verifies the database name against the explicit argument.
-
-```powershell
-node backend/seedDemo.js northstar_portal_db
-```
-
-The command prints the actual IDs it created or reused. Restart the backend after changing environment settings. Start the frontend and sign in using [DEMO_LOGIN.md](DEMO_LOGIN.md).
-
-Use the expanded practice seed on a migrated test database. Replace the sample value with the disposable schema you intend to populate.
-
-```powershell
-$northstarDemoTarget = 'northstar_test_example'
-$env:DB_NAME = $northstarDemoTarget
-try { node backend/seedDemo.js $northstarDemoTarget --phase2 }
-finally { Remove-Item Env:DB_NAME -ErrorAction SilentlyContinue }
-```
+For automated verification, follow the [testing guide](TESTING_GUIDE.md). The isolated tests initialize a separate marked schema from the official file and leave the development database alone. [Database Git protection](docs/DATABASE_GIT_PROTECTION.md)

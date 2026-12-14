@@ -1,63 +1,27 @@
 const assert = require("node:assert/strict");
-const { createHash, randomBytes, scryptSync } = require("node:crypto");
+const { createHash } = require("node:crypto");
 const { once } = require("node:events");
 const { spawn } = require("node:child_process");
 const { setTimeout: delay } = require("node:timers/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { TEST_DATABASE: schema, verifyTestDatabase } = require("./config/testEnv");
-const { withFixture, applyMigrations } = require("./tests/helpers/testDatabase");
+const { withFixture, initializeFixture } = require("./tests/helpers/testDatabase");
 const { checkDatabaseIntegrity } = require("./tests/helpers/databaseIntegrity");
 const { measurePortal } = require("./tests/helpers/performance");
 const { checkEnrollmentRules } = require("./tests/helpers/enrollmentIntegration");
 const { seedDemoAccounts } = require("./seedDemo");
-const { portalSchema } = require("./portalSchema");
-
-const legacyMode = process.argv.includes("--legacy");
-
-async function legacyAccounts(connection) {
-  const { enrollmentDrops, sectionTerms, advisorRules, invoices } = await portalSchema(connection);
-  assert(!enrollmentDrops && !sectionTerms && !advisorRules && !invoices,
-    "The legacy check needs the pre-upgrade starter schema.");
-  const accounts = [
-    { id: "2026001", role: "Student", password: "Student@123" },
-    { id: "F001", role: "Faculty", password: "Faculty@123" },
-    { id: "A001", role: "Admin", password: "Admin@123" },
-    { id: "TEST-OTHER", role: "Student", password: "Student@123" },
-    { id: "TEST-NOPROFILE", role: "Student", password: "Student@123" },
-  ];
-  for (const { id, role, password } of accounts) {
-    const salt = randomBytes(16).toString("hex");
-    await connection.execute(`
-      INSERT INTO portal_users (user_id, full_name, role, password_salt, password_hash) VALUES (?, ?, ?, ?, ?)`,
-      [id, `Test ${role} ${id}`, role, salt, scryptSync(password, salt, 64).toString("hex")]);
-  }
-  return accounts.slice(0, 3);
-}
 
 async function prepare(connection) {
   await verifyTestDatabase(connection);
-  await connection.query("INSERT INTO students (student_id, full_name) VALUES ('2026001','Original student'),('TEST-OTHER','Other student')");
-  await connection.query("INSERT INTO faculty (faculty_id, full_name) VALUES ('F001','Original faculty')");
-  await connection.query("INSERT INTO courses (course_code, course_title, credits) VALUES ('CSE327','Software Engineering',3)");
-  await connection.query("INSERT INTO sections (section_id, course_code, section_number, faculty_id, capacity) VALUES ('LEGACY','CSE327','1','F001',20)");
+  await connection.query("INSERT INTO students (student_id, full_name) VALUES ('TEST-OTHER', 'Other student')");
+  await connection.query("INSERT INTO sections (section_id, course_code, section_number, faculty_id, capacity) VALUES ('LEGACY','CSE327','99','F001',20)");
   await connection.query("INSERT INTO enrollments (student_id, section_id) VALUES ('2026001','LEGACY')");
-  const [[hasAccounts]] = await connection.execute(`
-    SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'portal_users'`);
-  if (legacyMode) {
-    assert(hasAccounts, "The legacy check needs the existing account tables.");
-    return legacyAccounts(connection);
-  }
-  await connection.query(`INSERT INTO portal_users (user_id,full_name,role,password_salt,password_hash) VALUES
-    ('2026001','Original Student Login','Student','salt',REPEAT('1',128)),
-    ('F001','Original Faculty Login','Faculty','salt',REPEAT('2',128)),
-    ('A001','Original Admin Login','Admin','salt',REPEAT('3',128))`);
   const [accounts] = await connection.query("SELECT * FROM portal_users ORDER BY user_id");
-  const [[originalEnrollment]] = await connection.query("SELECT enrollment_id, enrolled_at FROM enrollments WHERE student_id='2026001'");
-  await applyMigrations(connection);
-  await applyMigrations(connection);
+  const [[original]] = await connection.query("SELECT enrollment_id, enrolled_at FROM enrollments WHERE section_id='LEGACY'");
+  await initializeFixture(connection);
   assert.deepEqual((await connection.query("SELECT * FROM portal_users ORDER BY user_id"))[0], accounts);
-  assert.deepEqual((await connection.query("SELECT enrollment_id, enrolled_at FROM enrollments WHERE student_id='2026001'"))[0][0], originalEnrollment);
+  assert.deepEqual((await connection.query("SELECT enrollment_id, enrolled_at FROM enrollments WHERE section_id='LEGACY'"))[0][0], original);
 
   const demo = await seedDemoAccounts(connection);
   assert.deepEqual(demo.map(actor => actor.id), ["2026001-DEMO", "F001-DEMO", "A001-DEMO"]);
@@ -133,6 +97,11 @@ async function main(connection, context) {
     await api("/api/auth/login", { method: "POST", body: { userId: demo[0].id, password: "wrong", role: "Student" }, status: 401 });
     await api("/api/auth/login", { method: "POST", body: { userId: demo[0].id, password: "Student@123", role: "Admin" }, status: 401 });
     await api("/api/auth/login", { method: "POST", origin: "http://example.invalid", body: { userId: demo[0].id }, status: 403 });
+    for (const [userId, role] of [["2026001", "Student"], ["F001", "Faculty"], ["A001", "Admin"]]) {
+      const login = await api("/api/auth/login", { method: "POST", body: { userId, role, password: role + "@123" } });
+      assert.deepEqual([login.data.user.id, login.data.user.role], [userId, role]);
+      await api("/api/auth/logout", { method: "POST", cookie: login.cookie.split(";")[0] });
+    }
 
     let student = await signIn(0, "Student@123", "Student");
     const faculty = await signIn(1, "Faculty@123", "Faculty");
@@ -142,47 +111,6 @@ async function main(connection, context) {
     assert.equal((await api("/api/auth/me", { cookie: student })).data.user.id, studentId);
     const firstStudent = await snapshot(student);
     assert.deepEqual(firstStudent.students.map(item => item.id), [studentId]);
-    if (legacyMode) {
-      const firstFaculty = await snapshot(faculty);
-      const firstAdmin = await snapshot(admin);
-      assert.deepEqual(firstStudent.enrollments.map(item => item.sectionId), ["LEGACY"]);
-      assert.equal(firstStudent.sections[0].semester, null);
-      assert.deepEqual(firstStudent.advisorRules, []);
-      assert.deepEqual(firstStudent.studentInvoices, []);
-      assert.deepEqual(firstFaculty.students.map(item => item.id), [studentId]);
-      assert.equal(firstAdmin.enrollments.length, 1);
-      await api("/api/auth/login", { method: "POST", status: 403,
-        body: { userId: "TEST-NOPROFILE", password: "Student@123", role: "Student" } });
-      const other = (await api("/api/auth/login", { method: "POST",
-        body: { userId: "TEST-OTHER", password: "Student@123", role: "Student" } })).cookie.split(";")[0];
-      const empty = await snapshot(other);
-      assert.deepEqual(empty.enrollments, []);
-      assert.deepEqual(empty.attendance, []);
-      assert.deepEqual(empty.publishedGrades, []);
-      assert.deepEqual(empty.studentPayments, []);
-      await api("/api/registrations", { cookie: other, method: "POST", body: { sectionIds: ["LEGACY"] } });
-      await api("/api/registrations", { cookie: other, method: "POST", body: { sectionIds: ["LEGACY"] }, status: 409 });
-      assert.equal((await snapshot(faculty)).enrollments.length, 2);
-      await api("/api/registrations/LEGACY/drop", { cookie: other, method: "PATCH", body: {}, status: 409 });
-      assert.equal((await snapshot(faculty)).enrollments.length, 2);
-      await api("/api/sections/LEGACY/attendance", { cookie: faculty, method: "PUT",
-        body: { date: "2025-01-01", marks: { "2026001": "Present", "TEST-OTHER": "Late" } } });
-      await api("/api/sections/LEGACY/grades", { cookie: faculty, method: "PUT",
-        body: { publish: false, grades: { "2026001": "A" } } });
-      await api("/api/sections/LEGACY/grades", { cookie: faculty, method: "PUT",
-        body: { publish: false, grades: { "TEST-OTHER": "B" } } });
-      assert.deepEqual((await snapshot(admin)).draftGrades[0].grades, { "2026001": "A", "TEST-OTHER": "B" });
-      assert.equal((await snapshot(student)).draftGrades.length, 0);
-      await api("/api/sections/LEGACY/grades", { cookie: faculty, method: "PUT",
-        body: { publish: true, grades: { "2026001": "A", "TEST-OTHER": "B" } } });
-      assert.equal((await snapshot(student)).publishedGrades[0].grades[studentId], "A");
-      await api("/api/admin/sections", { cookie: admin, method: "POST",
-        body: { code: "NEW101", title: "New course", section: "1", capacity: 10 } });
-      await api("/api/auth/logout", { cookie: other, method: "POST" });
-      await api("/api/auth/me", { cookie: other, status: 401 });
-      console.log("Passed all three logins and dashboards before upgrade, empty records, missing profile, enrollment, drop guard, attendance, grades and Admin section creation.");
-      return;
-    }
     for (const [index, role] of ["Student", "Faculty", "Admin"].entries()) {
       for (const [userId, password] of [[demo[index].id, "wrong"], ["QA-UNKNOWN-ID", role + "@123"]]) {
         await api("/api/auth/login", { method: "POST", body: { userId, password, role }, status: 401 });
@@ -239,6 +167,10 @@ async function main(connection, context) {
     await api(recommendations, { cookie: admin, status: 403 });
     await api(`${recommendations}?creditBudget=-1`, { token, status: 400 });
     assert.deepEqual(await mobileSnapshot(), await snapshot(student));
+    const initialAdvice = (await api(recommendations, { token })).data;
+    assert.equal(initialAdvice.constraints.publishedHistoryAvailable, false);
+    assert(initialAdvice.recommendations.some(course => course.rejectionReasons.length > 0));
+    assert.deepEqual(initialAdvice, (await api(recommendations, { cookie: student })).data);
     assert.deepEqual(firstStudent.studentPayments.map(item => item.id), ["TEST-TUITION"]);
     assert.deepEqual(firstStudent.studentInvoices.map(item => item.id), ["TEST-INVOICE"]);
     assert.equal(firstStudent.facultyPayments.length, 0);
@@ -341,9 +273,13 @@ async function main(connection, context) {
     await api(`/api/admin/sections/${createdId}`, { cookie: admin, method: "PATCH", body: { facultyId } });
     assert.equal((await connection.execute("SELECT faculty_id FROM sections WHERE section_id = ?", [createdId]))[0][0].faculty_id, facultyId);
     assert((await snapshot(faculty)).sections.some(item => item.id === createdId && item.room === "A1"));
-    const availabilityPath = "/api/admin/courses/TEST101/availability";
+    const unsupported = await api("/api/admin/courses/TEST101/availability", {
+      cookie: admin, method: "PATCH", body: { active: false }, status: 409,
+    });
+    assert.match(unsupported.data.message, /Manage individual sections/);
+    const availabilityPath = `/api/admin/sections/${createdId}`;
     await api(availabilityPath, { cookie: admin, method: "PATCH", body: { active: false } });
-    assert(!(await snapshot(student)).courses.some(course => course.code === "TEST101"));
+    assert(!(await snapshot(student)).sections.some(item => item.id === createdId));
     assert(!(await api("/api/sections")).data.sections.some(item => item.section_id === createdId));
     await api("/api/registrations", { cookie: admin, method: "POST", body: { studentId: "TEST-NEW", sectionIds: [createdId] }, status: 409 });
     await api(availabilityPath, { cookie: admin, method: "PATCH", body: { active: true } });
@@ -429,12 +365,14 @@ async function main(connection, context) {
       const practiceToken = (await mobileLogin(practice[3].id, "Student@123")).data.token;
       const options = { token: practiceToken };
       assert((await api(recommendations, options)).data.recommendations.some(item => item.code === "QA130"));
-      assert((await api("/api/portal", options)).data.data.courses.some(item => item.code === "QA130"));
-      await api("/api/admin/courses/QA130/availability", { cookie: admin, method: "PATCH", body: { active: false } });
-      assert(!(await api(recommendations, options)).data.recommendations.some(item => item.code === "QA130"));
-      assert(!(await api("/api/portal", options)).data.data.courses.some(item => item.code === "QA130"));
+      assert((await api("/api/portal", options)).data.data.sections.some(item => item.id === "QA-ADJ"));
+      await api("/api/admin/sections/QA-ADJ", { cookie: admin, method: "PATCH", body: { active: false } });
+      const archived = (await api(recommendations, options)).data.recommendations.find(item => item.code === "QA130");
+      assert.equal(archived.status, "ineligible");
+      assert.deepEqual(archived.availableSections, []);
+      assert(!(await api("/api/portal", options)).data.data.sections.some(item => item.id === "QA-ADJ"));
     });
-    console.log("Passed both migrations twice, preservation, demo login and repeatable fixtures, role checks, profile edits, account status, course availability, registration race and history, academics, payment submission and duplicate protection, auditing and restart checks.");
+    console.log("Passed official SQL reimport, preservation, demo login and repeatable fixtures, role checks, profile edits, account status, section availability, registration race and history, academics, payment submission and duplicate protection, auditing and restart checks.");
   } finally {
     if (server) await stop(server);
     if (restarted && restarted.exitCode === null && restarted.signalCode === null) {
@@ -447,6 +385,6 @@ async function main(connection, context) {
 }
 
 process.env.NODE_ENV = "test";
-test("MySQL-backed HTTP, migration, persistence and cross-actor workflows", { timeout: 90000 }, async context => {
-  await withFixture(connection => main(connection, context), { migrate: !legacyMode });
+test("Official schema HTTP, persistence and cross-actor workflows", { timeout: 90000 }, async context => {
+  await withFixture(connection => main(connection, context));
 });

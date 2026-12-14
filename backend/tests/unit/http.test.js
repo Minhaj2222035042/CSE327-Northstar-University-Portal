@@ -141,7 +141,7 @@ test("fixture guard rejects development before querying its fixture marker", asy
   await assert.rejects(verifyTestDatabase({ query: async sql => {
     queries.push(sql);
     return [[{ name: "northstar_portal_db" }]];
-  }}), /outside the Phase 3 test environment/);
+  }}), /outside the official schema test environment/);
   assert.deepEqual(queries, ["SELECT DATABASE() AS name"]);
 });
 

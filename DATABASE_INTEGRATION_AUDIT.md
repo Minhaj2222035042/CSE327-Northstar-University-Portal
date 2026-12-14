@@ -1,6 +1,6 @@
 # Northstar database integration audit
 
-Audited the `database-integration` branch against MariaDB 10.4.32 on XAMPP. The application uses localhost ports 5173, 4000 and 3306. Live reads showed the original academic and payment tables and the initial authentication tables. The live database lacks the optional tables and columns listed under [schema and migration order](DATABASE_SCHEMA.md). All migration and write checks use separate `northstar_test_*` databases.
+Audited the `database-integration` branch against MariaDB 10.4.32 on XAMPP. The application uses localhost ports 5173, 4000 and 3306. Live reads showed the original academic and payment tables and the initial authentication tables. The live database lacks the optional tables and columns listed under [official schema](DATABASE_SCHEMA.md). All migration and write checks use separate `northstar_test_*` databases.
 
 ## Feature checklist
 
@@ -10,7 +10,7 @@ Audited the `database-integration` branch against MariaDB 10.4.32 on XAMPP. The 
 | Student | Dashboard | Profile name and ID, enrolled courses, credits and term came from MySQL. | Shows department, enrolled schedules, attendance rate, published grade count, verified payments, and open invoice balance where invoices exist. |
 | Student / Faculty | Profile | Role-scoped profile reads. | Users can update only their own email and phone. Admin maintains other profile fields. Missing or foreign profile access is rejected. |
 | Student | Catalog | Titles, codes, credits and prerequisite data. No section details in the catalog cards. | Shows the offered sections, schedules, rooms, faculty, capacity and available seats. Existing code and title search also matches faculty names. |
-| Student / Admin | Registration and drop | Transactional add and soft drop, duplicate and capacity checks. Drop requires the first upgrade. | Registration also honors course-wide availability after Phase 2. Eligible existing enrollments remain visible for drop, including a section that was archived. Admin sees dropped rows. |
+| Student / Admin | Registration and drop | Transactional add and soft drop, duplicate and capacity checks. Drop requires the complete official setup. | Registration honors archived sections. Eligible existing enrollments remain visible for drop, including a section that was archived. Admin sees dropped rows. |
 | Student | Advisor | Database catalog, published grades and optional prerequisite rules, with local what-if selections. | Recommendations re-evaluate when the database snapshot changes. The published grade scale and existing what-if feature are retained. |
 | Student | Schedule | Enrolled sections and a five-day timetable, with schedule text and rooms. | Adds faculty names and includes weekend or unparsed schedule entries. CSV export includes faculty and protects formula-like values. |
 | Student | Attendance | Own session marks and Present / total percentage. Late is displayed separately. | Explicit empty state for unrecorded attendance. Faculty updates still appear in the role-scoped snapshot. |
@@ -37,4 +37,4 @@ Audited the `database-integration` branch against MariaDB 10.4.32 on XAMPP. The 
 
 ## Deployment
 
-The dashboards, profile edits, Student payment submission, and existing Admin workflows work with the current live schema. Course drops, section terms, advisor rules and invoices need `northstar_upgrade.sql`. Course-wide availability and the payment lookup indexes need `northstar_phase2_upgrade.sql` afterward. See [database setup](DATABASE_SETUP.md) and [test results](TEST_REPORT.md).
+The earlier live audit lacked soft drops, section terms, prerequisites and invoices. Current installation uses the [official complete setup](DATABASE_SETUP.md). Course availability is managed on individual sections under the official schema.

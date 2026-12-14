@@ -1,6 +1,6 @@
 # Mobile setup on Windows
 
-Run each startup block in its own PowerShell terminal. Use the repository root as the starting directory. XAMPP MariaDB must be listening on port 3306. Use the existing backend database settings. Copy the environment example only for a fresh setup.
+Run each startup block in its own PowerShell terminal. Use the repository root as the starting directory. XAMPP MariaDB must be listening on port 3306 with the [official database imported](../DATABASE_SETUP.md). Use the existing backend database settings. Copy the environment example only for a fresh setup.
 
 ```powershell
 if (!(Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }
@@ -26,14 +26,13 @@ For a physical phone, use the host's Wi-Fi IPv4 address from `ipconfig`. Put the
 
 If Express is explicitly bound to a different LAN interface, set the web `VITE_API_URL` to that same `http://<PC-IPv4>:4000/api` address for local web access. Leave `FRONTEND_ORIGIN` set to the actual browser page origin, ordinarily `http://localhost:5173`. Production builds require a deployed HTTPS API and take the URL from `EXPO_PUBLIC_API_URL` at bundle time. That public variable contains the API URL only. [Expo environment variable reference](https://docs.expo.dev/guides/environment-variables/)
 
-For connection errors, confirm Express and MariaDB are running, confirm the phone can open the health URL and verify that the saved Expo URL ends in `/api`. Retry session restoration after reconnecting. A drop-upgrade message indicates the connected database lacks the existing enrollment migration. See the database rollout section for approval and schema verification. [Implementation report](PHASE4_IMPLEMENTATION_REPORT.md)
+For connection errors, confirm Express and MariaDB are running, confirm the phone can open the health URL and verify that the saved Expo URL ends in `/api`. Retry session restoration after reconnecting. A drop setup message indicates the connected database lacks the official soft-drop field. See the database rollout section for approval and schema verification. [Implementation report](PHASE4_IMPLEMENTATION_REPORT.md)
 
 ## Run the isolated fixture for Android acceptance
 
-Start this in a separate PowerShell terminal at the repository root. It uses the existing `backend/.env.test` connection options and a separate Phase 4 schema containing fictional accounts. If the test environment file is missing, create it from the test example and configure its local MariaDB account. The integration command resets the dedicated Phase 4 fixture.
+Start this in a separate PowerShell terminal at the repository root. It uses the existing `backend/.env.test` connection options and the isolated `northstar_official_test_db` schema containing fictional accounts. If the test environment file is missing, create it from the test example and configure its local MariaDB account. The integration command resets the marked official schema fixture.
 
 ```powershell
-$env:NORTHSTAR_PHASE4_FIXTURE = '1'
 npm.cmd --prefix backend run test:integration
 if ($LASTEXITCODE -ne 0) { throw 'Fixture setup did not pass.' }
 $env:NODE_ENV = 'test'

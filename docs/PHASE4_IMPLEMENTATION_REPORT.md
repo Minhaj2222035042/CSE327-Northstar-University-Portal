@@ -24,38 +24,7 @@ Android screens are Login, Home, Courses, Course Details, Section Details, Sched
 
 ## Database rollout
 
-Phase 4 uses existing migrations and requires no new schema migration. The first upgrade adds or reconciles portal session and account support, payment review fields, audit metadata, soft-drop timestamps and index, section term labels, invoices and an advisory prerequisite table. The second upgrade adds course availability. The development database was inspected read-only. The Phase 4 runs used fictional data in `northstar_phase4_test_db`.
-
-The existing first script ends with four preloaded advisor examples. Obtain academic approval for real prerequisite records. Use the following schema-only command sequence after approval to avoid loading those examples. Run from the repository root and adapt the executable locations, connection parameters and username to the authorized database account. `--password` prompts for the existing password.
-
-```powershell
-$mysql = 'C:\xampp\mysql\bin\mysql.exe'
-$dump = 'C:\xampp\mysql\bin\mysqldump.exe'
-$backup = Join-Path (Get-Location) ('database/backups/northstar-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.sql')
-New-Item -ItemType Directory -Force (Split-Path $backup) | Out-Null
-$dbArgs = @('--host=127.0.0.1', '--port=3306', '--user=root', '--password')
-& $dump @dbArgs --single-transaction --routines --triggers --databases northstar_portal_db "--result-file=$backup"
-if ($LASTEXITCODE -ne 0) { throw 'Database backup failed.' }
-
-$upgrade = (Get-Content -Raw database/northstar_upgrade.sql) -split '(?m)^INSERT INTO advisor_rules\s*\('
-if ($upgrade.Count -ne 2) { throw 'Review the existing migration before applying it.' }
-& $mysql @dbArgs '--database=northstar_portal_db' "--execute=$($upgrade[0])"
-if ($LASTEXITCODE -ne 0) { throw 'First database upgrade failed.' }
-$availability = Get-Content -Raw database/northstar_phase2_upgrade.sql
-& $mysql @dbArgs '--database=northstar_portal_db' "--execute=$availability"
-if ($LASTEXITCODE -ne 0) { throw 'Course availability upgrade failed.' }
-```
-
-```sql
-SHOW COLUMNS FROM northstar_portal_db.enrollments LIKE 'dropped_at';
-SHOW COLUMNS FROM northstar_portal_db.sections LIKE 'semester';
-SHOW COLUMNS FROM northstar_portal_db.courses LIKE 'is_active';
-SHOW INDEX FROM northstar_portal_db.enrollments WHERE Key_name = 'northstar_active_section';
-SHOW TABLES FROM northstar_portal_db LIKE 'advisor_rules';
-SHOW TABLES FROM northstar_portal_db LIKE 'student_invoices';
-```
-
-MariaDB DDL commits implicitly. Keep the verified backup, record row counts, and validate the catalog and role-specific views after rollout. Restoring the backup to a separate schema permits comparison and recovery planning. An in-place restore requires explicit authorization and would discard later changes. [Existing database guide](../DATABASE_SETUP.md)
+The [official complete SQL file](../database/northstar_complete_setup.sql) is the current database contract. See [phpMyAdmin setup and verification](../DATABASE_SETUP.md). The earlier Phase 4 tests used a separate legacy fixture, and their results are historical. The official schema supports soft drops, term labels, invoices and prerequisite records. Availability is managed per section.
 
 ## File inventory
 

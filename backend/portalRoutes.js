@@ -134,7 +134,7 @@ router.patch("/registrations/:sectionId/drop", requireSession, mutation(async (c
   const studentId = text(req.body?.studentId ?? req.user.id, 20, "student ID");
   authorize(req.user, "Student", studentId);
   const schema = await portalSchema(connection);
-  requireCondition(schema.enrollmentDrops, "Course drops require the Northstar database upgrade. Contact the portal administrator.", 409);
+  requireCondition(schema.enrollmentDrops, "Course drops require the official Northstar database setup. Contact the portal administrator.", 409);
   const canonicalId = await lockStudent(connection, studentId);
   await changeEnrollment(connection, req.user, canonicalId, text(req.params.sectionId, 40, "section ID"), true, schema);
 }));
@@ -291,7 +291,7 @@ router.post("/admin/sections", requireSession, mutation(async (connection, req) 
   const room = text(body.room ?? "", 50, "room", true) || null;
   const semester = text(body.semester ?? "", 40, "semester", true) || null;
   const { enrollmentDrops, sectionTerms } = await portalSchema(connection);
-  requireCondition(sectionTerms || !semester, "Saving a section term requires the Northstar database upgrade. Contact the portal administrator.", 409);
+  requireCondition(sectionTerms || !semester, "Saving a section term requires the official Northstar database setup. Contact the portal administrator.", 409);
   const capacity = ["number", "string"].includes(typeof body.capacity) ? Number(body.capacity) : NaN;
   requireCondition(Number.isInteger(capacity) && capacity > 0 && capacity <= 2147483647, "Capacity must be a positive integer.");
   const old = body.id ? await sectionForUpdate(connection, text(body.id, 40, "section ID")) : null;
@@ -476,7 +476,7 @@ router.patch("/admin/courses/:code/availability", requireSession, mutation(async
   const active = req.body?.active;
   requireCondition(typeof active === "boolean", "Specify course availability.");
   const { courseAvailability } = await portalSchema(connection);
-  requireCondition(courseAvailability, "Course availability requires the Northstar Phase 2 database upgrade.", 409);
+  requireCondition(courseAvailability, "Course-wide availability is unavailable on the official schema. Manage individual sections instead.", 409);
   const [old] = await query(connection, "SELECT is_active FROM courses WHERE course_code = ? FOR UPDATE", [id]);
   requireCondition(old, "Course not found.", 404);
   if (Boolean(old.is_active) === active) return;

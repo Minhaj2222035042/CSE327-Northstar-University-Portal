@@ -1,13 +1,11 @@
 # Phase 4 test report
 
-The live MariaDB database was inspected read-only. Mutation tests use `northstar_phase4_test_db` and fictional accounts. The integration and browser commands rebuild that isolated schema. Run them sequentially because the fixture uses a database lock.
+These Phase 4 results are historical. Current commands use the [official schema fixture](../TESTING_GUIDE.md). The live MariaDB database was inspected read-only. Mutation tests use `northstar_phase4_test_db` and fictional accounts. The integration and browser commands rebuild that isolated schema. Run them sequentially because the fixture uses a database lock.
 
 ```powershell
 npm.cmd --prefix backend test
-$env:NORTHSTAR_PHASE4_FIXTURE = '1'
 npm.cmd --prefix backend run test:integration
 npm.cmd --prefix frontend run test:e2e
-Remove-Item Env:NORTHSTAR_PHASE4_FIXTURE
 npm.cmd --prefix frontend test
 npm.cmd --prefix frontend run build
 npm.cmd --prefix mobile run test:unit

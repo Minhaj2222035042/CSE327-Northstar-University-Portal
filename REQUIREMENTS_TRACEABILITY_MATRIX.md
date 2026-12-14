@@ -18,6 +18,6 @@ Route names follow the [existing API contract](API_DOCUMENTATION.md). IDs refer 
 | Courses and sections | `PUT /api/admin/courses/:code`, availability PATCH, Admin section POST and PATCH | QA-05, QA-13, QA-18 |
 | Student and Faculty directories | Admin directory PUT and account PATCH | QA-03, QA-05, QA-14 |
 | Admin activity history | `GET /api/portal`, CentralActivityHistory | QA-05, QA-14 |
-| Relational integrity and legacy compatibility | Starter schema, both upgrades and test marker | QA-08, QA-15 |
+| Relational integrity and legacy compatibility | Official database setup and marked test fixture | QA-08, QA-15 |
 
 Profile reads, assigned sections, rosters, grades, billing and history use the existing snapshot endpoint. QA-16 records requested policies that have no requirements or implementation to trace. QA-17 records local security findings that depend on a production rollout policy.

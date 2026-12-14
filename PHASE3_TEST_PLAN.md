@@ -13,6 +13,6 @@
 ## Execution
 
 1. Preserve the existing frontend tests. Add backend Node tests with local HTTP requests, frontend component tests with isolated API responses and Chromium browser tests using the real application.
-2. Gate fixture initialization and test writes on the exact database name and an independently verified database identity. Read only table/view definitions from the source. Require approval before creating or modifying the target. Reapply both upgrades and verify existing fixture rows survive.
+2. Gate fixture initialization and test writes on the exact database name and an independently verified database identity. The current suite imports the official SQL into a marked test database and verifies safe re-import. See [testing and initialization](TESTING_GUIDE.md).
 3. Exercise role-specific sessions, API contracts, validation, ownership, persistence, failure recovery and the registration, drop, attendance, grade, tuition, payroll and course/section cross-actor workflows.
 4. Run coverage, reports and the production build. Record actual runs and duration. Coverage goals are 80% for critical logic and 70% overall. Record uncovered behavior and blocked work explicitly.

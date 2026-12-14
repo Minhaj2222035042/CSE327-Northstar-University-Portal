@@ -127,8 +127,8 @@ async function seedPracticeRecords(connection, accounts) {
 async function seedDemoAccounts(connection, { phase2 = false } = {}) {
   if (phase2) {
     const schema = await portalSchema(connection);
-    if (!schema.courseAvailability || !schema.invoices || !schema.sectionTerms || !schema.enrollmentDrops) {
-      throw new Error("Apply both Northstar upgrades to the selected demo database first.");
+    if (!schema.invoices || !schema.sectionTerms || !schema.enrollmentDrops) {
+      throw new Error("The practice fixture requires the official Northstar setup schema.");
     }
   }
   const requested = phase2 ? [

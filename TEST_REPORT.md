@@ -49,7 +49,7 @@ Verified locally in Windows PowerShell with Node.js 26.15.0, npm 11.21.3 and XAM
 | Check | Result |
 | --- | --- |
 | Live read-only audit | Verified all three existing password hashes and role-scoped dashboard queries. Observed 4 students, 3 faculty, 2 courses, 2 sections and 7 enrollments. |
-| `node backend/checkIntegration.js --legacy` | Passed all three actor logins and dashboard reads, empty records, missing profile, registration, duplicate registration, drop guard, attendance, partial draft editing, publication and Admin section creation. |
+| the historical legacy compatibility check | Passed all three actor logins and dashboard reads, empty records, missing profile, registration, duplicate registration, drop guard, attendance, partial draft editing, publication and Admin section creation. |
 | `node backend/checkIntegration.js` | Passed both migrations twice, data preservation, seeds twice, role and record isolation, contact edits, account status changes, course availability, one-seat registration contention, drop history, attendance and grades, Student submission and review, payroll duplicate protection, audit and restart persistence. |
 | Production build in headless Edge | Passed all actor logins, refresh and logout, Student contact editing, Student/Faculty/Admin enrollment views, Student payment submission, Admin verification, Student billing refresh, and the course drop disappearing from the schedule. |
 | MySQL unavailable | An isolated backend on an unused MySQL port returned HTTP 503, `ECONNREFUSED` and a diagnostic reference. |
@@ -62,7 +62,7 @@ The live database was accessed read-only. Schema imports and seeds ran on dispos
 - Existing backend files changed: `backend/authRoutes.js`, `backend/checkIntegration.js`, `backend/portalData.js`, `backend/portalRoutes.js`, `backend/portalSchema.js`, `backend/seedDemo.js`.
 - Existing frontend files changed: `frontend/src/App.jsx`, `frontend/src/pages/AdminPortal.jsx`, `AdminRecords.jsx`, `ClassSchedule.jsx`, `CourseAdvisor.jsx`, `CourseCatalog.jsx`, `FacultyOverview.jsx`, `PortalProfile.jsx`, `SharedBilling.jsx`, `SharedRegistration.jsx`, `StudentAttendance.jsx`, `StudentDashboard.jsx`. Page paths are relative to `frontend/src/pages/`.
 - Existing documentation changed: `README.md`, `DATABASE_SETUP.md`, `DEMO_LOGIN.md`, `TEST_REPORT.md`.
-- New files: `DATABASE_INTEGRATION_AUDIT.md`, `API_DOCUMENTATION.md`, `DATABASE_SCHEMA.md`, `database/northstar_phase2_upgrade.sql`.
+- New files: `DATABASE_INTEGRATION_AUDIT.md`, `API_DOCUMENTATION.md`, `DATABASE_SCHEMA.md`, `the earlier Phase 2 SQL`.
 
 ## Dashboard and sign-out recovery
 
@@ -76,7 +76,7 @@ Login succeeded before the dashboard error. The frontend then called `GET /api/p
 The live schema also lacked `sections.semester` and the optional `student_invoices` table. The loader now queries capability metadata before issuing SQL. On the starter schema it reads real course, enrollment, grade, attendance and payment rows. Course drops and named section terms still need the additive upgrade. The dashboard loading screen now offers Retry, Back to Login and Logout. Back to Login clears the local session state. Logout also attempts server revocation. Both suppress restoration until explicit sign-in, including after a failed logout request.
 
 - Read-only live checks verified the existing three demonstration passwords against their stored scrypt hashes, the Student and Faculty profile links, and the role-scoped dashboard queries. Live sign-in requests were kept out of these checks because they create session rows.
-- `node backend/checkIntegration.js --legacy` passed all three API logins and dashboards, an empty Student record, a missing-profile rejection, existing roster and enrollment behavior, the course-drop guard, attendance, grade publication, and Admin section creation.
+- the historical legacy compatibility check passed all three API logins and dashboards, an empty Student record, a missing-profile rejection, existing roster and enrollment behavior, the course-drop guard, attendance, grade publication, and Admin section creation.
 - `node backend/checkIntegration.js` passed the upgraded regression suite and reapplied the migration twice on an isolated copy. The existing 36 frontend tests, lint and build passed.
 - With the test backend configured for an unused MySQL port, health, dashboard and logout returned HTTP 503 with diagnostic references. Logout still emitted a session-clearing cookie.
 - A headless Edge run used the production build and an isolated pre-upgrade database. It passed all three dashboards, refresh, actor switching, wrong password and role handling, HTTP 403 and 500 recovery, Retry, Back to Login, online and offline Logout, restoration suppression after reconnect, and an expired session.

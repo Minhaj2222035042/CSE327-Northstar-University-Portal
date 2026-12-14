@@ -50,7 +50,7 @@ export default function SharedRegistration({ studentId, initialQuery = "" }) {
       </section>
 
       {!data.capabilities.enrollmentDrops && registeredIds.size > 0 && (
-        <p className="rounded-xl bg-amber-50 p-4 text-sm">Course drops require the Northstar database upgrade.</p>
+        <p className="rounded-xl bg-amber-50 p-4 text-sm">Course drops require the official Northstar database setup.</p>
       )}
 
       {message && (

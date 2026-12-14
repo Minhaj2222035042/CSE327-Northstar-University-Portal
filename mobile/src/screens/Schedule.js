@@ -16,7 +16,7 @@ export default function Schedule() {
     {enrollment.message && <Text accessibilityLiveRegion="polite" style={styles.body}>{enrollment.message}</Text>}
     {data && !sections.length && <Message text="Your schedule has no registered courses." />}
     {data && sections.length > 0 && !data.capabilities.enrollmentDrops &&
-      <Message text="Course drops require the Northstar database upgrade." />}
+      <Message text="Course drops require the official Northstar database setup." />}
     {sections.map(section => <SectionCard key={section.id} section={section} enrolled busy={enrollment.busy}
       faculty={data.faculty.find(person => person.id === section.facultyId)?.name}
       onDrop={data.capabilities.enrollmentDrops ? () => enrollment.confirm(section, true) : undefined} />)}
