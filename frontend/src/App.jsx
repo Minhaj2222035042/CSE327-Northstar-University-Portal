@@ -1,15 +1,17 @@
+
 import { useAuth } from "./hooks/useAuth.js";
 import { Component, useState } from "react";
 import { usePortal } from "./context/usePortal.js";
 
-
+import FacultyProfile from "./pages/FacultyProfile.jsx";
 import FacultyOverview from "./pages/FacultyOverview";
 import FacultyAcademic from "./pages/FacultyAcademic";
+
 import {
   getStudentAttendance,
   getStudentGrades,
 } from "./services/portalSelectors.js";
-import FacultyPaymentHistory from "./pages/FacultyPaymentHistory";
+
 import AdminPortal from "./pages/AdminPortal";
 import CentralActivityHistory from "./pages/CentralActivityHistory.jsx";
 import PortalProfile from "./pages/PortalProfile.jsx";
@@ -25,7 +27,7 @@ import StudentGradeSheet from "./pages/StudentGradeSheet";
 
 import LoginPage from "./pages/LoginPage.jsx";
 
-
+// Student navigation menu
 const studentMenu = [
   { icon: "DB", label: "Dashboard" },
   { icon: "PF", label: "Profile" },
@@ -38,31 +40,32 @@ const studentMenu = [
   { icon: "BL", label: "Billing" },
 ];
 
+// Faculty navigation menu
 const facultyMenu = [
   "Dashboard",
   "Profile",
   "Assigned Sections",
-  "Class Schedule",
   "Student Roster",
   "Record Attendance",
   "Grade Entry",
-  "Payment History",
+  "Semester History",
   "Change History",
-].map((label) => ({
+].map(label => ({
   icon: "FC",
   label,
 }));
 
+// Admin navigation menu
 const adminMenu = [
   { icon: "AD", label: "Admin Workspace" },
   { icon: "AH", label: "Activity History" },
 
-  ...studentMenu.map((item) => ({
+  ...studentMenu.map(item => ({
     ...item,
     label: `Student: ${item.label}`,
   })),
 
-  ...facultyMenu.map((item) => ({
+  ...facultyMenu.map(item => ({
     ...item,
     label: `Faculty: ${item.label}`,
   })),
@@ -74,76 +77,147 @@ const menus = {
   Admin: adminMenu,
 };
 
-
-
+// Main application
 export default function App() {
-  const { data, loadError, refresh, refreshing } = usePortal();
-  const { user, authLoading, isAuthenticated, signIn, signOut } = useAuth();
+  const {
+    data,
+    loadError,
+    refresh,
+    refreshing,
+  } = usePortal();
 
+  const {
+    user,
+    authLoading,
+    isAuthenticated,
+    signIn,
+    signOut,
+  } = useAuth();
+
+  // Authentication loading
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50">
         <div className="text-center" role="status">
+
           <h1 className="text-xl font-bold text-slate-900">
             NORTHSTAR
           </h1>
+
           <p className="mt-2 text-slate-500">
             Checking your session...
           </p>
+
         </div>
       </div>
     );
   }
 
+  // Login page
   if (!isAuthenticated) {
     return <LoginPage onLogin={signIn} />;
   }
 
+  // Portal data loading
   if (!data) {
     return (
       <div className="min-h-screen grid place-items-center bg-slate-50 p-5">
+
         <div className="text-center">
-          <p role={loadError ? "alert" : "status"}>{loadError || "Loading portal records..."}</p>
+
+          <p role={loadError ? "alert" : "status"}>
+            {loadError || "Loading portal records..."}
+          </p>
+
           <div className="mt-4 flex flex-wrap justify-center gap-2">
+
             {loadError && (
-              <button type="button" className="rounded-lg bg-slate-900 px-4 py-2 text-white disabled:opacity-50"
-                onClick={refresh} disabled={refreshing} aria-busy={refreshing}>
-                {refreshing ? "Retrying…" : "Retry"}
+              <button
+                type="button"
+                className="rounded-lg bg-slate-900 px-4 py-2 text-white disabled:opacity-50"
+                onClick={refresh}
+                disabled={refreshing}
+                aria-busy={refreshing}
+              >
+                {refreshing ? "Retrying..." : "Retry"}
               </button>
             )}
-            <button type="button" className="rounded-lg border border-slate-300 bg-white px-4 py-2"
-              onClick={signOut}>Back to Login</button>
-            <button type="button" className="rounded-lg border border-slate-300 bg-white px-4 py-2"
-              onClick={signOut}>Logout</button>
+
+            <button
+              type="button"
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2"
+              onClick={signOut}
+            >
+              Back to Login
+            </button>
+
+            <button
+              type="button"
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2"
+              onClick={signOut}
+            >
+              Logout
+            </button>
+
           </div>
+
         </div>
+
       </div>
     );
   }
 
-  return <PortalApp key={`${user.role}:${user.id}`} />;
+  return (
+    <PortalApp key={`${user.role}:${user.id}`} />
+  );
 }
 
-
-
+// Error boundary
 class PortalPageBoundary extends Component {
-  state = { failed: false };
+  state = {
+    failed: false,
+  };
 
   static getDerivedStateFromError() {
-    return { failed: true };
+    return {
+      failed: true,
+    };
   }
 
   componentDidCatch(error, info) {
-    console.error("Northstar page rendering failed", error.name, info.componentStack);
+    console.error(
+      "Northstar page rendering failed",
+      error.name,
+      info.componentStack
+    );
   }
 
   render() {
-    if (!this.state.failed) return this.props.children;
+    if (!this.state.failed) {
+      return this.props.children;
+    }
+
     return (
-      <div role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">
-        This page could not be displayed. You can retry it or open another page.
-        {" "}<button type="button" className="font-semibold underline"
-          onClick={() => this.setState({ failed: false })}>Retry page</button>
+      <div
+        role="alert"
+        className="rounded-xl bg-red-50 p-3 text-sm text-red-800"
+      >
+
+        This page could not be displayed.
+        You can retry it or open another page.
+
+        {" "}
+
+        <button
+          type="button"
+          className="font-semibold underline"
+          onClick={() =>
+            this.setState({ failed: false })
+          }
+        >
+          Retry page
+        </button>
+
       </div>
     );
   }
@@ -153,8 +227,10 @@ function PortalPageContent({ render }) {
   return render();
 }
 
+// Main portal workspace
 export function PortalApp() {
   const { signOut } = useAuth();
+
   const {
     data,
     loadError,
@@ -167,35 +243,80 @@ export function PortalApp() {
     selectStudent,
     selectFaculty,
   } = usePortal();
-  const [activePage, setActivePage] = useState(() => role === "Admin" ? "Admin Workspace" : "Dashboard");
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [advisorCourse, setAdvisorCourse] = useState("");
 
+  const [activePage, setActivePage] = useState(
+    () => role === "Admin"
+      ? "Admin Workspace"
+      : "Dashboard"
+  );
 
+  const [sidebarOpen, setSidebarOpen] =
+    useState(false);
+
+  const [advisorCourse, setAdvisorCourse] =
+    useState("");
+
+  // Render role-specific content
   function renderContent() {
     const isAdmin = role === "Admin";
 
-    if (isAdmin && activePage === "Activity History") {
+    // Admin activity history
+    if (
+      isAdmin &&
+      activePage === "Activity History"
+    ) {
       return <CentralActivityHistory />;
     }
 
-    if (isAdmin && activePage === "Admin Workspace") {
+    // Admin workspace
+    if (
+      isAdmin &&
+      activePage === "Admin Workspace"
+    ) {
       return <AdminPortal />;
     }
 
+    // Determine whether this is a faculty page
     const isFacultyPage =
       role === "Faculty" ||
-      (isAdmin && activePage.startsWith("Faculty: "));
+      (
+        isAdmin &&
+        activePage.startsWith("Faculty: ")
+      );
 
     const page = isAdmin
-      ? activePage.replace(/^(Student|Faculty): /, "")
+      ? activePage.replace(
+          /^(Student|Faculty): /,
+          ""
+        )
       : activePage;
 
+    // =====================================
+    // FACULTY PORTAL
+    // =====================================
+
     if (isFacultyPage) {
+
+      // Updated Faculty Profile
       if (page === "Profile") {
-        return <PortalProfile profile={data.faculty.find(item => item.id === selectedFacultyId)} />;
+        return (
+          <FacultyProfile
+            key={selectedFacultyId}
+            profile={data.faculty.find(
+              item => item.id === selectedFacultyId
+            )}
+          />
+        );
       }
-      if (["Record Attendance", "Grade Entry", "Change History"].includes(page)) {
+
+      // Faculty academic activities
+      if (
+        [
+          "Record Attendance",
+          "Grade Entry",
+          "Change History",
+        ].includes(page)
+      ) {
         const facultyId = selectedFacultyId;
 
         return (
@@ -206,7 +327,16 @@ export function PortalApp() {
           />
         );
       }
-      if (["Dashboard", "Assigned Sections", "Class Schedule", "Student Roster"].includes(page)) {
+
+      // Faculty dashboard and semester history
+      if (
+        [
+          "Dashboard",
+          "Assigned Sections",
+          "Semester History",
+          "Student Roster",
+        ].includes(page)
+      ) {
         const facultyId = selectedFacultyId;
 
         return (
@@ -217,38 +347,41 @@ export function PortalApp() {
           />
         );
       }
-      if (page === "Payment History") {
-        const facultyId = selectedFacultyId;
 
-        const selectedFaculty = data.faculty.find(
-          (item) => item.id === facultyId
-        );
-
-        return (
-          <FacultyPaymentHistory
-            key={facultyId}
-            facultyName={selectedFaculty?.name || "Faculty"}
-            payments={data.facultyPayments.filter(
-              (payment) => payment.facultyId === facultyId
-            )}
-          />
-        );
-      }
-      return <p>Unknown faculty page.</p>;
+      return (
+        <p>Unknown faculty page.</p>
+      );
     }
 
+    // =====================================
+    // STUDENT PORTAL
+    // =====================================
+
     switch (page) {
+
       case "Dashboard":
         return <StudentDashboard />;
 
       case "Profile":
-        return <PortalProfile profile={data.students.find(item => item.id === selectedStudentId)} />;
+        return (
+          <PortalProfile
+            profile={data.students.find(
+              item => item.id === selectedStudentId
+            )}
+          />
+        );
 
       case "Course Catalog":
         return <CourseCatalog />;
 
       case "Registration":
-        return <SharedRegistration key={selectedStudentId} studentId={selectedStudentId} initialQuery={advisorCourse} />;
+        return (
+          <SharedRegistration
+            key={selectedStudentId}
+            studentId={selectedStudentId}
+            initialQuery={advisorCourse}
+          />
+        );
 
       case "Class Schedule":
         return <ClassSchedule />;
@@ -256,26 +389,44 @@ export function PortalApp() {
       case "Attendance":
         return (
           <StudentAttendance
-            liveRecords={getStudentAttendance(data, selectedStudentId)}
+            liveRecords={getStudentAttendance(
+              data,
+              selectedStudentId
+            )}
           />
         );
 
       case "Grade Sheet":
         return (
           <StudentGradeSheet
-            publishedRecords={getStudentGrades(data, selectedStudentId)}
-            summary={data.academicSummaries?.find(item => item.studentId === selectedStudentId)}
+            publishedRecords={getStudentGrades(
+              data,
+              selectedStudentId
+            )}
+            summary={data.academicSummaries?.find(
+              item =>
+                item.studentId === selectedStudentId
+            )}
           />
         );
 
       case "Course Advisor":
-        return <CourseAdvisor key={selectedStudentId} onReview={code => {
-          setAdvisorCourse(code);
-          setActivePage("Registration");
-        }} />;
+        return (
+          <CourseAdvisor
+            key={selectedStudentId}
+            onReview={code => {
+              setAdvisorCourse(code);
+              setActivePage("Registration");
+            }}
+          />
+        );
 
       case "Billing":
-        return <SharedBilling studentId={selectedStudentId} />;
+        return (
+          <SharedBilling
+            studentId={selectedStudentId}
+          />
+        );
 
       default:
         return <StudentDashboard />;
@@ -284,14 +435,23 @@ export function PortalApp() {
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-800">
-      {/* Sidebar */}
+
+      {/* ================================= */}
+      {/* SIDEBAR */}
+      {/* ================================= */}
+
       <aside
         id="portal-sidebar"
         className={`fixed inset-y-0 left-0 z-30 flex w-64 flex-col bg-slate-950 text-white transition-transform duration-300 lg:translate-x-0 ${
-          sidebarOpen ? "translate-x-0" : "-translate-x-full"
+          sidebarOpen
+            ? "translate-x-0"
+            : "-translate-x-full"
         }`}
       >
+
+        {/* University branding */}
         <div className="border-b border-slate-800 px-6 py-6">
+
           <h1 className="text-xl font-bold text-cyan-400">
             NORTHSTAR
           </h1>
@@ -299,24 +459,36 @@ export function PortalApp() {
           <p className="mt-1 text-xs text-slate-400">
             University Portal
           </p>
+
         </div>
 
+        {/* Navigation menu */}
         <nav
           aria-label={`${role} navigation`}
           className="flex-1 space-y-2 overflow-y-auto p-4"
         >
-          {menus[role].map((item) => (
+
+          {menus[role].map(item => (
+
             <button
               key={item.label}
               type="button"
               aria-current={
-                activePage === item.label ? "page" : undefined
+                activePage === item.label
+                  ? "page"
+                  : undefined
               }
               onClick={() => {
                 setAdvisorCourse("");
                 setActivePage(item.label);
                 setSidebarOpen(false);
-                if (item.label !== activePage && !refreshing) void refresh();
+
+                if (
+                  item.label !== activePage &&
+                  !refreshing
+                ) {
+                  void refresh();
+                }
               }}
               className={`flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-sm transition ${
                 activePage === item.label
@@ -324,16 +496,25 @@ export function PortalApp() {
                   : "text-slate-300 hover:bg-slate-800"
               }`}
             >
-              <span aria-hidden="true" className="text-lg">
+
+              <span
+                aria-hidden="true"
+                className="text-lg"
+              >
                 {item.icon}
               </span>
 
               {item.label}
+
             </button>
+
           ))}
+
         </nav>
 
+        {/* Sidebar footer */}
         <div className="border-t border-slate-800 p-5">
+
           <p className="text-sm font-semibold">
             {role} Portal
           </p>
@@ -341,10 +522,12 @@ export function PortalApp() {
           <p className="text-xs text-slate-400">
             Academic Management System
           </p>
+
         </div>
+
       </aside>
 
-      {/* Mobile overlay */}
+      {/* Mobile sidebar overlay */}
       {sidebarOpen && (
         <button
           type="button"
@@ -354,10 +537,18 @@ export function PortalApp() {
         />
       )}
 
-      {/* Main area */}
+      {/* ================================= */}
+      {/* MAIN CONTENT */}
+      {/* ================================= */}
+
       <div className="lg:ml-64">
+
+        {/* Top navigation header */}
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4 shadow-sm md:px-8">
+
           <div className="flex items-center gap-4">
+
+            {/* Mobile menu button */}
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
@@ -366,9 +557,11 @@ export function PortalApp() {
               aria-controls="portal-sidebar"
               aria-expanded={sidebarOpen}
             >
-              {"\u2630"}</button>
+              {"\u2630"}
+            </button>
 
             <div>
+
               <h2 className="text-xl font-bold">
                 {activePage}
               </h2>
@@ -376,105 +569,193 @@ export function PortalApp() {
               <p className="text-xs text-slate-500">
                 Northstar University Portal
               </p>
+
             </div>
+
           </div>
 
+          {/* User information */}
           <div className="flex items-center gap-3">
-  <div className="text-right">
-    <p className="text-sm font-semibold">
-      {actor.name || actor.id}
-    </p>
-    <p className="text-xs text-slate-500">
-      {actor.role}
-    </p>
-  </div>
 
-  <button
-    type="button"
-    onClick={signOut}
-    className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-  >
-    Logout
-  </button>
+            <div className="text-right">
 
+              <p className="text-sm font-semibold">
+                {actor.name || actor.id}
+              </p>
 
+              <p className="text-xs text-slate-500">
+                {actor.role}
+              </p>
+
+            </div>
+
+            {/* Logout button */}
+            <button
+              type="button"
+              onClick={signOut}
+              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+            >
+              Logout
+            </button>
 
             <span className="hidden text-sm text-slate-600 sm:block">
               {actor.name || actor.id}
             </span>
 
+            {/* User avatar */}
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-cyan-100 font-bold text-cyan-700">
-              {(actor.name || actor.id).trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase()}
+
+              {(actor.name || actor.id)
+                .trim()
+                .split(/\s+/)
+                .slice(0, 2)
+                .map(part => part[0])
+                .join("")
+                .toUpperCase()}
+
             </div>
+
           </div>
+
         </header>
 
+        {/* Page content */}
         <main className="mx-auto max-w-7xl p-5 md:p-8">
+
+          {/* API loading error */}
           {loadError && (
-            <div role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">
-              {loadError} <button type="button" className="font-semibold underline" onClick={refresh} disabled={refreshing}>Retry</button>
+            <div
+              role="alert"
+              className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800"
+            >
+
+              {loadError}
+
+              {" "}
+
+              <button
+                type="button"
+                className="font-semibold underline"
+                onClick={refresh}
+                disabled={refreshing}
+              >
+                Retry
+              </button>
+
             </div>
           )}
 
+          {/* ================================= */}
+          {/* ADMIN ACCESS CONTROL */}
+          {/* ================================= */}
 
-          {role === "Admin" && /^(Student|Faculty): /.test(activePage) && (
-  <section className="mb-6 rounded-2xl border border-cyan-200 bg-white p-5 shadow-sm">
-    <h3 className="font-bold text-slate-900">
-      Admin Access Control
-    </h3>
+          {role === "Admin" &&
+            /^(Student|Faculty): /.test(activePage) && (
 
-    <p className="mt-1 text-sm text-slate-500">
-      Select a user context without changing your Admin identity.
-    </p>
+              <section className="mb-6 rounded-2xl border border-cyan-200 bg-white p-5 shadow-sm">
 
-    {activePage.startsWith("Student: ") && (
-      <label className="mt-4 block text-sm font-semibold">
-        Select Student
-        <select
-          className="mt-2 block w-full rounded-xl border border-slate-300 p-3"
-          value={selectedStudentId}
-          onChange={(e) => selectStudent(e.target.value)}
-        >
-          {data.students.map((student) => (
-            <option key={student.id} value={student.id}>
-              {student.id} - {student.name}
-            </option>
-          ))}
-        </select>
-      </label>
-    )}
+                <h3 className="font-bold text-slate-900">
+                  Admin Access Control
+                </h3>
 
-    {activePage.startsWith("Faculty: ") && (
-      <label className="mt-4 block text-sm font-semibold">
-        Select Faculty
-        <select
-          className="mt-2 block w-full rounded-xl border border-slate-300 p-3"
-          value={selectedFacultyId}
-          onChange={(e) => selectFaculty(e.target.value)}
-        >
-          {data.faculty.map((faculty) => (
-            <option key={faculty.id} value={faculty.id}>
-              {faculty.id} - {faculty.name}
-            </option>
-          ))}
-        </select>
-      </label>
-    )}
+                <p className="mt-1 text-sm text-slate-500">
+                  Select a user context without changing
+                  your Admin identity.
+                </p>
 
-    <p className="mt-4 text-xs font-semibold text-cyan-700">
-      Acting Role: {actor.role} | Actor ID: {actor.id}
-    </p>
-    <p className="mt-2 text-xs text-amber-700">
-      Changes are recorded under your Admin identity.
-    </p>
-  </section>
-)}
+                {/* Select student context */}
+                {activePage.startsWith("Student: ") && (
 
-          <PortalPageBoundary key={`${activePage}:${selectedStudentId}:${selectedFacultyId}`}>
-            <PortalPageContent render={renderContent} />
+                  <label className="mt-4 block text-sm font-semibold">
+
+                    Select Student
+
+                    <select
+                      className="mt-2 block w-full rounded-xl border border-slate-300 p-3"
+                      value={selectedStudentId}
+                      onChange={event =>
+                        selectStudent(event.target.value)
+                      }
+                    >
+
+                      {data.students.map(student => (
+
+                        <option
+                          key={student.id}
+                          value={student.id}
+                        >
+                          {student.id} - {student.name}
+                        </option>
+
+                      ))}
+
+                    </select>
+
+                  </label>
+
+                )}
+
+                {/* Select faculty context */}
+                {activePage.startsWith("Faculty: ") && (
+
+                  <label className="mt-4 block text-sm font-semibold">
+
+                    Select Faculty
+
+                    <select
+                      className="mt-2 block w-full rounded-xl border border-slate-300 p-3"
+                      value={selectedFacultyId}
+                      onChange={event =>
+                        selectFaculty(event.target.value)
+                      }
+                    >
+
+                      {data.faculty.map(faculty => (
+
+                        <option
+                          key={faculty.id}
+                          value={faculty.id}
+                        >
+                          {faculty.id} - {faculty.name}
+                        </option>
+
+                      ))}
+
+                    </select>
+
+                  </label>
+
+                )}
+
+                <p className="mt-4 text-xs font-semibold text-cyan-700">
+                  Acting Role: {actor.role}
+                  {" | "}
+                  Actor ID: {actor.id}
+                </p>
+
+                <p className="mt-2 text-xs text-amber-700">
+                  Changes are recorded under your Admin identity.
+                </p>
+
+              </section>
+
+            )}
+
+          {/* Render selected page */}
+          <PortalPageBoundary
+            key={`${activePage}:${selectedStudentId}:${selectedFacultyId}`}
+          >
+
+            <PortalPageContent
+              render={renderContent}
+            />
+
           </PortalPageBoundary>
+
         </main>
+
       </div>
+
     </div>
   );
 }

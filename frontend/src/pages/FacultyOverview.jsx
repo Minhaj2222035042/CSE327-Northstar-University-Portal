@@ -1,43 +1,104 @@
-﻿import { useState } from "react";
+
+import { useState } from "react";
 import { usePortal } from "../context/usePortal.js";
 
 import {
   getFacultyProfile,
-  getAssignedSections,
+  getRoster,
 } from "../services/portalSelectors.js";
 
 const panel =
   "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
 
+const CURRENT_SEMESTER =
+  import.meta.env.VITE_CURRENT_SEMESTER || "Fall 2026";
+
+const DEFAULT_SEMESTERS = [
+  "Fall 2026",
+  "Summer 2026",
+  "Spring 2026",
+  "Fall 2025",
+];
+
 export default function FacultyOverview({ page, facultyId }) {
   const { data } = usePortal();
 
   const faculty = getFacultyProfile(data, facultyId);
-  const sections = getAssignedSections(data, facultyId);
 
+  const [semester, setSemester] = useState(CURRENT_SEMESTER);
   const [sectionId, setSectionId] = useState("");
   const [query, setQuery] = useState("");
 
-  const selected =
-    sections.find(s => s.id === sectionId) || sections[0];
+  const isCurrentSemester = semester === CURRENT_SEMESTER;
 
-  const roster = (selected?.students || []).filter(s =>
-    `${s.id} ${s.name}`
+  // Get all sections assigned to this faculty.
+  const facultySections = data.sections.filter(
+    section => section.facultyId === facultyId
+  );
+
+  // Include available semesters from academic records.
+  const semesters = [
+    ...new Set([
+      CURRENT_SEMESTER,
+      ...DEFAULT_SEMESTERS,
+      ...facultySections
+        .map(section => section.semester)
+        .filter(Boolean),
+    ]),
+  ];
+
+  // Filter sections by the selected semester.
+  const sections = facultySections
+    .filter(section => {
+      if (!section.semester) {
+        return isCurrentSemester && section.active !== false;
+      }
+
+      return (
+        section.semester === semester &&
+        (!isCurrentSemester || section.active !== false)
+      );
+    })
+    .map(section => ({
+      ...section,
+      students: getRoster(data, section.id),
+    }));
+
+  const selected =
+    sections.find(section => section.id === sectionId) ||
+    sections[0];
+
+  const roster = (selected?.students || []).filter(student =>
+    `${student.id} ${student.name}`
       .toLowerCase()
       .includes(query.toLowerCase())
   );
 
   const totalEnrollments = sections.reduce(
-    (sum, s) => sum + s.students.length, 0
+    (sum, section) => sum + section.students.length,
+    0
   );
 
-  const recordedSessions = data.attendance.filter(a =>
-    sections.some(s => s.id === a.sectionId)
+  const publishedSections = sections.filter(section =>
+    data.publishedGrades.some(
+      grade => grade.sectionId === section.id
+    )
   ).length;
+
+  function handleSemesterChange(nextSemester) {
+    setSemester(nextSemester);
+    setSectionId("");
+    setQuery("");
+  }
+
+  const semesterIndex = semesters.indexOf(semester);
 
   return (
     <div className="space-y-6">
+
+      {/* Faculty Welcome Banner */}
       <section className="rounded-2xl bg-gradient-to-r from-slate-950 to-cyan-900 p-7 text-white">
+
         <p className="text-sm text-cyan-300">
           FACULTY WORKSPACE
         </p>
@@ -51,42 +112,262 @@ export default function FacultyOverview({ page, facultyId }) {
         <p className="mt-2 text-sm text-slate-300">
           Faculty ID: {facultyId}
         </p>
+
         {(faculty?.department || faculty?.designation) && (
-          <p className="mt-2 text-sm text-slate-300">{[faculty.department, faculty.designation].filter(Boolean).join(" · ")}</p>
+          <p className="mt-2 text-sm text-slate-300">
+            {[faculty.department, faculty.designation]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
         )}
+
       </section>
 
-      <section className="grid gap-4 sm:grid-cols-3">
+      {/* Semester Navigation Bar */}
+      <section className={panel}>
+
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-cyan-700">
+              Academic Period
+            </p>
+
+            <h3 className="mt-1 text-xl font-bold text-slate-900">
+              {semester}
+            </h3>
+
+            <p className="mt-1 text-sm text-slate-500">
+              Running semester: {CURRENT_SEMESTER}
+            </p>
+          </div>
+
+          <span
+            className={`rounded-full px-4 py-2 text-xs font-semibold ${
+              isCurrentSemester
+                ? "bg-green-100 text-green-700"
+                : "bg-slate-100 text-slate-600"
+            }`}
+          >
+            {isCurrentSemester
+              ? "Current Semester"
+              : "Archived Semester"}
+          </span>
+
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+
+          {/* Previous Semester */}
+          <button
+            type="button"
+            aria-label="Previous semester"
+            disabled={semesterIndex >= semesters.length - 1}
+            onClick={() =>
+              handleSemesterChange(
+                semesters[semesterIndex + 1]
+              )
+            }
+            className="min-h-11 rounded-xl border border-slate-200 px-4 py-3 text-slate-600 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            &#10094;
+          </button>
+
+          {/* Semester Buttons */}
+          {semesters.map(item => (
+            <button
+              key={item}
+              type="button"
+              aria-pressed={semester === item}
+              onClick={() => handleSemesterChange(item)}
+              className={`min-h-11 flex-1 whitespace-nowrap rounded-xl px-5 py-3 text-sm font-semibold transition ${
+                semester === item
+                  ? "bg-cyan-700 text-white shadow-sm"
+                  : "bg-slate-100 text-slate-700 hover:bg-cyan-50 hover:text-cyan-700"
+              }`}
+            >
+              {item}
+            </button>
+          ))}
+
+          {/* Next Semester */}
+          <button
+            type="button"
+            aria-label="Next semester"
+            disabled={semesterIndex <= 0}
+            onClick={() =>
+              handleSemesterChange(
+                semesters[semesterIndex - 1]
+              )
+            }
+            className="min-h-11 rounded-xl border border-slate-200 px-4 py-3 text-slate-600 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            &#10095;
+          </button>
+
+        </div>
+
+        {!isCurrentSemester && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+
+            <p className="text-sm text-amber-800">
+              You are viewing archived academic records for{" "}
+              <strong>{semester}</strong>.
+            </p>
+
+            <button
+              type="button"
+              onClick={() =>
+                handleSemesterChange(CURRENT_SEMESTER)
+              }
+              className="min-h-11 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-cyan-700 shadow-sm hover:bg-cyan-50"
+            >
+              Back to Current Semester
+            </button>
+
+          </div>
+        )}
+
+      </section>
+
+      {/* Semester Statistics */}
+      <section className="grid gap-4 sm:grid-cols-2">
+
         {[
           ["Assigned Sections", sections.length],
           ["Total Enrollments", totalEnrollments],
-          ["Recorded Sessions", recordedSessions],
         ].map(([label, value]) => (
           <div key={label} className={panel}>
-            <p className="text-sm text-slate-500">{label}</p>
-            <p className="mt-2 text-3xl font-bold">{value}</p>
+
+            <p className="text-sm text-slate-500">
+              {label}
+            </p>
+
+            <p className="mt-2 text-3xl font-bold text-slate-900">
+              {value}
+            </p>
+
+            <p className="mt-2 text-xs text-cyan-700">
+              {semester}
+            </p>
+
           </div>
         ))}
+
       </section>
 
-      {!sections.length ? (
-        <div className={panel}>
-          No active sections assigned to this faculty.
-        </div>
-      ) : page === "Student Roster" ? (
+      {/* Semester History Summary */}
+      {page === "Semester History" && (
         <section className={panel}>
-          <h3 className="text-lg font-bold">Student Roster</h3>
+
+          <h3 className="text-lg font-bold text-slate-900">
+            Semester Summary
+          </h3>
+
+          <p className="mt-1 text-sm text-slate-500">
+            Academic records for {semester}
+          </p>
+
+          <div className="mt-5 grid gap-4 sm:grid-cols-3">
+
+            <div className="rounded-xl bg-slate-50 p-4">
+              <p className="text-sm text-slate-500">
+                Total Sections
+              </p>
+              <p className="mt-2 text-2xl font-bold">
+                {sections.length}
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-green-50 p-4">
+              <p className="text-sm text-green-700">
+                Sections with Published Grades
+              </p>
+              <p className="mt-2 text-2xl font-bold text-green-800">
+                {publishedSections}
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-amber-50 p-4">
+              <p className="text-sm text-amber-700">
+                Sections without Published Grades
+              </p>
+              <p className="mt-2 text-2xl font-bold text-amber-800">
+                {sections.length - publishedSections}
+              </p>
+            </div>
+
+          </div>
+
+        </section>
+      )}
+
+      {/* Empty Semester State */}
+      {!sections.length ? (
+
+        <section className={`${panel} py-12 text-center`}>
+
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-slate-100 text-2xl">
+            &#128197;
+          </div>
+
+          <h3 className="text-lg font-bold text-slate-800">
+            No Academic Records Found
+          </h3>
+
+          <p className="mt-2 text-sm text-slate-500">
+            No assigned sections are available for {semester}.
+          </p>
+
+          <p className="mt-1 text-sm text-slate-400">
+            Select another semester to view available records.
+          </p>
+
+          {!isCurrentSemester && (
+            <button
+              type="button"
+              onClick={() =>
+                handleSemesterChange(CURRENT_SEMESTER)
+              }
+              className="mt-5 rounded-xl bg-cyan-700 px-5 py-3 text-sm font-semibold text-white hover:bg-cyan-800"
+            >
+              View Current Semester
+            </button>
+          )}
+
+        </section>
+
+      ) : page === "Student Roster" ? (
+
+        /* Student Roster */
+        <section className={panel}>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+
+            <h3 className="text-lg font-bold">
+              Student Roster
+            </h3>
+
+            <span className="rounded-full bg-cyan-50 px-3 py-1 text-xs font-semibold text-cyan-700">
+              {semester}
+            </span>
+
+          </div>
 
           <div className="my-5 grid gap-4 sm:grid-cols-2">
+
             <select
               aria-label="Assigned section"
               value={selected.id}
               onChange={e => setSectionId(e.target.value)}
-              className="rounded-xl border p-3"
+              className="rounded-xl border border-slate-200 p-3"
             >
-              {sections.map(s => (
-                <option key={s.id} value={s.id}>
-                  {s.code} - Section {s.section}
+              {sections.map(section => (
+                <option
+                  key={section.id}
+                  value={section.id}
+                >
+                  {section.code} - Section {section.section}
                 </option>
               ))}
             </select>
@@ -96,12 +377,15 @@ export default function FacultyOverview({ page, facultyId }) {
               placeholder="Search student name or ID"
               value={query}
               onChange={e => setQuery(e.target.value)}
-              className="rounded-xl border p-3"
+              className="rounded-xl border border-slate-200 p-3"
             />
+
           </div>
 
           <div className="overflow-x-auto">
+
             <table className="w-full text-left text-sm">
+
               <thead className="bg-slate-100">
                 <tr>
                   <th className="p-4">Student ID</th>
@@ -112,16 +396,29 @@ export default function FacultyOverview({ page, facultyId }) {
 
               <tbody>
                 {roster.map(student => (
-                  <tr key={student.id} className="border-b">
-                    <td className="p-4">{student.id}</td>
-                    <td className="p-4">{student.name}</td>
-                    <td className="p-4 text-green-700">
-                      Enrolled
+                  <tr
+                    key={student.id}
+                    className="border-b hover:bg-slate-50"
+                  >
+                    <td className="p-4">
+                      {student.id}
+                    </td>
+
+                    <td className="p-4">
+                      {student.name}
+                    </td>
+
+                    <td className="p-4">
+                      <span className="rounded-full bg-green-50 px-3 py-1 text-xs font-semibold text-green-700">
+                        Enrolled
+                      </span>
                     </td>
                   </tr>
                 ))}
               </tbody>
+
             </table>
+
           </div>
 
           {!roster.length && (
@@ -129,14 +426,29 @@ export default function FacultyOverview({ page, facultyId }) {
               No matching students.
             </p>
           )}
+
         </section>
+
       ) : (
+
+        /* Assigned Course Cards */
         <section className="grid gap-5 md:grid-cols-2">
+
           {sections.map(section => (
+
             <article key={section.id} className={panel}>
-              <p className="font-bold text-cyan-700">
-                {section.code} - Section {section.section}
-              </p>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+
+                <p className="font-bold text-cyan-700">
+                  {section.code} - Section {section.section}
+                </p>
+
+                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
+                  {semester}
+                </span>
+
+              </div>
 
               <h3 className="mt-2 text-xl font-bold">
                 {section.title}
@@ -156,17 +468,53 @@ export default function FacultyOverview({ page, facultyId }) {
                 {section.capacity}
               </p>
 
-              <p className="mt-3 text-sm text-cyan-700">
+              <div className="mt-4 h-2 overflow-hidden rounded-full bg-slate-100">
+
+                <div
+                  className="h-full rounded-full bg-cyan-600 transition-all"
+                  style={{
+                    width: `${
+                      section.capacity > 0
+                        ? Math.min(
+                            (section.students.length /
+                              section.capacity) * 100,
+                            100
+                          )
+                        : 0
+                    }%`,
+                  }}
+                />
+
+              </div>
+
+              <div className="mt-4 border-t border-slate-100 pt-4">
+
                 {data.publishedGrades.some(
-                  g => g.sectionId === section.id
-                )
-                  ? "Grades Published"
-                  : "Grades Not Published"}
-              </p>
+                  grade => grade.sectionId === section.id
+                ) ? (
+
+                  <span className="rounded-full bg-green-50 px-3 py-1 text-xs font-semibold text-green-700">
+                    Grades Published
+                  </span>
+
+                ) : (
+
+                  <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
+                    Grades Not Published
+                  </span>
+
+                )}
+
+              </div>
+
             </article>
+
           ))}
+
         </section>
+
       )}
+
     </div>
   );
 }
