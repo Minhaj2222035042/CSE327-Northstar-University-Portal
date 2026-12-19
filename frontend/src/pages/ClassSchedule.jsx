@@ -1,3 +1,4 @@
+import { Room } from "./Rooms";
 import { usePortal } from "../context/usePortal.js";
 
 
@@ -210,10 +211,8 @@ export default function ClassSchedule() {
                         <p className="mt-1 text-xs">
                           Section {course.section}
                         </p>
-                        <p className="mt-1 text-xs">
-                          Room: {course.room}
-                        </p>
                         <p className="mt-1 text-xs">Faculty: {course.facultyName}</p>
+                        <Room section={course} />
                       </div>
                     ))
                   )}
@@ -228,7 +227,7 @@ export default function ClassSchedule() {
         <section className="rounded-2xl border border-slate-200 bg-white p-6">
           <h3 className="font-semibold">Sections without a scheduled day</h3>
           <ul className="mt-3 space-y-2 text-sm">
-            {unscheduled.map(course => <li key={course.id}>{course.code} · {course.time} · {course.room} · {course.facultyName}</li>)}
+            {unscheduled.map(course => <li key={course.id}>{course.code} · {course.time} · {course.facultyName}<Room section={course} /></li>)}
           </ul>
         </section>
       )}

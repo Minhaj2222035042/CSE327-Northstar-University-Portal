@@ -12,15 +12,16 @@ import {
   getStudentGrades,
 } from "./services/portalSelectors.js";
 
+import AdminCoursePlanning from "./pages/AdminCoursePlanning";
 import AdminPortal from "./pages/AdminPortal";
 import CentralActivityHistory from "./pages/CentralActivityHistory.jsx";
 import PortalProfile from "./pages/PortalProfile.jsx";
 
 import StudentDashboard from "./pages/StudentDashboard";
+import { Finder } from "./pages/Rooms";
 import CourseCatalog from "./pages/CourseCatalog";
 import SharedRegistration from "./pages/SharedRegistration.jsx";
 import ClassSchedule from "./pages/ClassSchedule";
-import CourseAdvisor from "./pages/CourseAdvisor";
 import SharedBilling from "./pages/SharedBilling.jsx";
 import StudentAttendance from "./pages/StudentAttendance";
 import StudentGradeSheet from "./pages/StudentGradeSheet";
@@ -33,10 +34,10 @@ const studentMenu = [
   { icon: "PF", label: "Profile" },
   { icon: "CC", label: "Course Catalog" },
   { icon: "RG", label: "Registration" },
+  { icon: "RF", label: "Campus Room Finder" },
   { icon: "CS", label: "Class Schedule" },
   { icon: "AT", label: "Attendance" },
   { icon: "GS", label: "Grade Sheet" },
-  { icon: "CA", label: "Course Advisor" },
   { icon: "BL", label: "Billing" },
 ];
 
@@ -45,6 +46,9 @@ const facultyMenu = [
   "Dashboard",
   "Profile",
   "Assigned Sections",
+  "Assigned Courses",
+  "Class Schedule",
+  "Campus Room Finder",
   "Student Roster",
   "Record Attendance",
   "Grade Entry",
@@ -64,6 +68,8 @@ const adminMenu = [
     ...item,
     label: `Student: ${item.label}`,
   })),
+
+  { icon: "CA", label: "Student: Course Advisor" },
 
   ...facultyMenu.map(item => ({
     ...item,
@@ -253,9 +259,6 @@ export function PortalApp() {
   const [sidebarOpen, setSidebarOpen] =
     useState(false);
 
-  const [advisorCourse, setAdvisorCourse] =
-    useState("");
-
   // Render role-specific content
   function renderContent() {
     const isAdmin = role === "Admin";
@@ -274,6 +277,10 @@ export function PortalApp() {
       activePage === "Admin Workspace"
     ) {
       return <AdminPortal />;
+    }
+
+    if (isAdmin && activePage === "Student: Course Advisor") {
+      return <AdminCoursePlanning key={selectedStudentId} />;
     }
 
     // Determine whether this is a faculty page
@@ -295,6 +302,9 @@ export function PortalApp() {
     // FACULTY PORTAL
     // =====================================
 
+    if (page === "Campus Room Finder" || (isFacultyPage && ["Assigned Courses", "Class Schedule"].includes(page))) {
+      return <Finder title={page} facultyId={isFacultyPage ? selectedFacultyId : undefined} />;
+    }
     if (isFacultyPage) {
 
       // Updated Faculty Profile
@@ -379,7 +389,6 @@ export function PortalApp() {
           <SharedRegistration
             key={selectedStudentId}
             studentId={selectedStudentId}
-            initialQuery={advisorCourse}
           />
         );
 
@@ -407,17 +416,6 @@ export function PortalApp() {
               item =>
                 item.studentId === selectedStudentId
             )}
-          />
-        );
-
-      case "Course Advisor":
-        return (
-          <CourseAdvisor
-            key={selectedStudentId}
-            onReview={code => {
-              setAdvisorCourse(code);
-              setActivePage("Registration");
-            }}
           />
         );
 
@@ -479,7 +477,6 @@ export function PortalApp() {
                   : undefined
               }
               onClick={() => {
-                setAdvisorCourse("");
                 setActivePage(item.label);
                 setSidebarOpen(false);
 

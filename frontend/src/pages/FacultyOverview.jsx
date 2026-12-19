@@ -1,4 +1,5 @@
 
+import { Room, Upcoming } from "./Rooms";
 import { useState } from "react";
 import { usePortal } from "../context/usePortal.js";
 
@@ -122,6 +123,7 @@ export default function FacultyOverview({ page, facultyId }) {
         )}
 
       </section>
+      {page === "Dashboard" && <Upcoming sections={sections} />}
 
       {/* Semester Navigation Bar */}
       <section className={panel}>
@@ -458,9 +460,7 @@ export default function FacultyOverview({ page, facultyId }) {
                 {section.schedule || "Schedule TBA"}
               </p>
 
-              <p className="mt-2 text-sm">
-                Room: {section.room || "TBA"}
-              </p>
+              <Room section={section} />
 
               <p className="mt-2 text-sm">
                 Enrolled: {section.students.length}

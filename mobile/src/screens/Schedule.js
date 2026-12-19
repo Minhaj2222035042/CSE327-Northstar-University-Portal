@@ -1,3 +1,4 @@
+import { Room } from '../components/Room';
 import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { useSession } from '../auth/SessionContext';
@@ -45,17 +46,18 @@ export default function Schedule() {
             return <Card key={`${section.id}-${meeting.start}-${index}`}>
               <Text style={styles.label}>{formatMeetingTime(meeting)}</Text>
               <Text style={styles.heading}>{section.code} · {section.title}</Text>
-              <Text style={styles.body}>Section {section.section} · {section.room ? `Room ${section.room}` : 'Room to be announced'}</Text>
+              <Text style={styles.body}>Section {section.section}</Text>
               <Text style={styles.body}>{faculty.get(section.facultyId) || 'Faculty to be announced'}</Text>
+              <Room section={section} />
               {section.semester && <Text style={styles.body}>{section.semester}</Text>}
             </Card>;
           })}
         </View>)}
         {unscheduled.length > 0 && <Card>
           <Text accessibilityRole="header" style={styles.heading}>Class times to confirm</Text>
-          {unscheduled.map(section => <Text key={section.id} style={styles.body}>
+          {unscheduled.map(section => <View key={section.id}><Text style={styles.body}>
             {section.code} · Section {section.section} · {section.schedule || 'Schedule to be announced'}
-          </Text>)}
+          </Text><Room section={section} /></View>)}
         </Card>}
       </>}
     </>}

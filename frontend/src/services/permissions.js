@@ -12,7 +12,6 @@ export const STUDENT_PERMISSIONS = Object.freeze([
   "student.schedule",
   "student.attendance",
   "student.gradeSheet",
-  "student.advisor",
   "student.billing",
 ]);
 

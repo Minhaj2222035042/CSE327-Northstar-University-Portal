@@ -1,3 +1,4 @@
+import { RoomEditor } from "./Rooms";
 import { useState } from "react";
 
 import { usePortal } from "../context/usePortal.js";
@@ -111,7 +112,7 @@ export default function AdminPortal() {
   const search = query.trim().toLowerCase();
 
   const visibleSections = data.sections.filter((s) =>
-    `${s.code} ${s.title} ${s.section}`
+    `${s.code} ${s.title} ${s.section} ${s.room || ""} ${s.classroom?.building || ""}`
       .toLowerCase()
       .includes(search)
   );
@@ -312,6 +313,8 @@ export default function AdminPortal() {
         </form>
       )}
 
+      {tab === "Sections" && <RoomEditor sections={data.sections} apply={apply} pending={pending} />}
+
       {tabs.indexOf(tab) > 0 && tabs.indexOf(tab) < 4 && (
         <label className={`${card} grid gap-2 text-sm`}>
           Search{" "}
@@ -347,6 +350,7 @@ export default function AdminPortal() {
                 {section.active ? "Active" : "Archived"}
               </p>
 
+              <p className="mt-2 text-sm">{section.schedule || "Schedule TBA"} · {section.room || "Room TBA"}</p>
               {tab === "Faculty Assignment" ? (
                 <label className="mt-4 grid gap-2 text-sm">
                   Assigned faculty

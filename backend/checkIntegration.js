@@ -50,6 +50,10 @@ function stop(server) {
 async function main(connection, context) {
   const { frontendOrigin } = require("./config/env");
   let server;
+  const fs = require("node:fs");
+  const temp = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "northstar-rooms-"));
+  process.env.TEST_CLASSROOM_FILE = path.join(temp, "rooms.json");
+  fs.writeFileSync(process.env.TEST_CLASSROOM_FILE, "{}");
   let restarted;
   let pool;
   try {
@@ -161,16 +165,10 @@ async function main(connection, context) {
     await api("/api/auth/me", { token: "invalid", status: 401 });
     await api("/api/auth/me", { token: faculty.split("=")[1], status: 401 });
     const mobileSnapshot = async () => (await api("/api/portal", { token })).data.data;
-    const recommendations = "/api/students/me/recommendations";
-    await api(recommendations, { status: 401 });
-    await api(recommendations, { cookie: faculty, status: 403 });
-    await api(recommendations, { cookie: admin, status: 403 });
-    await api(`${recommendations}?creditBudget=-1`, { token, status: 400 });
+    for (const auth of [{}, { cookie: student }, { token }, { cookie: faculty }, { cookie: admin }]) {
+      await api("/api/students/me/recommendations", { ...auth, status: 404 });
+    }
     assert.deepEqual(await mobileSnapshot(), await snapshot(student));
-    const initialAdvice = (await api(recommendations, { token })).data;
-    assert.equal(initialAdvice.constraints.publishedHistoryAvailable, false);
-    assert(initialAdvice.recommendations.some(course => course.rejectionReasons.length > 0));
-    assert.deepEqual(initialAdvice, (await api(recommendations, { cookie: student })).data);
     assert.deepEqual(firstStudent.studentPayments.map(item => item.id), ["TEST-TUITION"]);
     assert.deepEqual(firstStudent.studentInvoices.map(item => item.id), ["TEST-INVOICE"]);
     assert.equal(firstStudent.facultyPayments.length, 0);
@@ -273,6 +271,30 @@ async function main(connection, context) {
     await api(`/api/admin/sections/${createdId}`, { cookie: admin, method: "PATCH", body: { facultyId } });
     assert.equal((await connection.execute("SELECT faculty_id FROM sections WHERE section_id = ?", [createdId]))[0][0].faculty_id, facultyId);
     assert((await snapshot(faculty)).sections.some(item => item.id === createdId && item.room === "A1"));
+    const booking = { id: createdId, code: "TEST101", title: "Test Course", section: "1", capacity: 1 };
+    await api("/api/admin/classrooms", { cookie: student, method: "PUT", body: {}, status: 403 });
+    await api("/api/admin/sections", { cookie: admin, method: "POST", status: 409,
+      body: { ...booking, room: "nac401", schedule: "Tue 11:00-12:00" } });
+    await api("/api/admin/sections", { cookie: admin, method: "POST",
+      body: { ...booking, room: "A2" } });
+    for (const cookie of [student, faculty]) {
+      const updated = (await snapshot(cookie)).sections.find(s => s.id === createdId);
+      assert.equal(updated.room, "A2");
+      assert(updated.roomChangedAt);
+      assert.equal(updated.classroom, null);
+    }
+    const metadata = { room: "A2", building: "Test hall", floor: "2", start: "Test entrance",
+      steps: "Fixture step one\nFixture step two", verified: true };
+    await api("/api/admin/classrooms", { cookie: admin, method: "PUT", body: { ...metadata, verified: false }, status: 400 });
+    await api("/api/admin/classrooms", { cookie: admin, method: "PUT", body: metadata });
+    const { createClient } = await import("../mobile/src/api/client.js");
+    const android = createClient({ baseUrl: "http://localhost:" + port, development: true });
+    for (const portal of [await snapshot(student), await snapshot(faculty), (await android("/portal", { token })).data]) {
+      const updated = portal.sections.find(s => s.id === createdId);
+      assert.equal(updated.room, metadata.room);
+      assert.equal(updated.classroom.building, metadata.building);
+      assert.deepEqual(updated.classroom.steps, metadata.steps.split("\n"));
+    }
     const unsupported = await api("/api/admin/courses/TEST101/availability", {
       cookie: admin, method: "PATCH", body: { active: false }, status: 409,
     });
@@ -338,7 +360,6 @@ async function main(connection, context) {
     assert.equal((await api("/api/auth/me", { cookie: student })).data.user.id, studentId);
     assert.equal((await snapshot(student)).publishedGrades[0].grades[studentId], "A");
     assert.deepEqual((await mobileSnapshot()).publishedGrades, (await snapshot(student)).publishedGrades);
-    assert.deepEqual((await api(recommendations, { token })).data, (await api(recommendations, { cookie: student })).data);
     await api("/api/auth/logout", { token, method: "POST" });
     await api("/api/auth/me", { token, status: 401 });
     const expiredMobile = (await mobileLogin(studentId, "Student@123")).data.token;
@@ -364,12 +385,8 @@ async function main(connection, context) {
       await checkEnrollmentRules(connection, api, practiceStudent, practice[3].id, admin);
       const practiceToken = (await mobileLogin(practice[3].id, "Student@123")).data.token;
       const options = { token: practiceToken };
-      assert((await api(recommendations, options)).data.recommendations.some(item => item.code === "QA130"));
       assert((await api("/api/portal", options)).data.data.sections.some(item => item.id === "QA-ADJ"));
       await api("/api/admin/sections/QA-ADJ", { cookie: admin, method: "PATCH", body: { active: false } });
-      const archived = (await api(recommendations, options)).data.recommendations.find(item => item.code === "QA130");
-      assert.equal(archived.status, "ineligible");
-      assert.deepEqual(archived.availableSections, []);
       assert(!(await api("/api/portal", options)).data.data.sections.some(item => item.id === "QA-ADJ"));
     });
     console.log("Passed official SQL reimport, preservation, demo login and repeatable fixtures, role checks, profile edits, account status, section availability, registration race and history, academics, payment submission and duplicate protection, auditing and restart checks.");
@@ -381,6 +398,9 @@ async function main(connection, context) {
       await exited;
     }
     if (pool) await pool.end();
+    fs.unlinkSync(process.env.TEST_CLASSROOM_FILE);
+    fs.rmdirSync(temp);
+    delete process.env.TEST_CLASSROOM_FILE;
   }
 }
 

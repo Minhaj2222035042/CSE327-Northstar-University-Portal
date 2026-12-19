@@ -9,14 +9,14 @@ import { colors } from '../components/ui';
 import Login from '../screens/Login';
 import Home from '../screens/Home';
 import { Catalog, CourseDetails, SectionDetails } from '../screens/Courses';
+import { RoomFinder } from '../components/Room';
 import Schedule from '../screens/Schedule';
 import { Attendance, Billing, Grades, Profile, Records } from '../screens/Records';
-import Advisor from '../screens/Advisor';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
 const theme = { ...DefaultTheme, colors: { ...DefaultTheme.colors, primary: colors.teal, background: colors.background } };
-const tabIcons = { Home: 'home', Courses: 'school', Schedule: 'calendar-today', Records: 'description', Profile: 'person-outline' };
+const tabIcons = { Rooms: 'place', Home: 'home', Courses: 'school', Schedule: 'calendar-today', Records: 'description', Profile: 'person-outline' };
 
 function Tabs() {
   return <Tab.Navigator backBehavior="history" screenOptions={({ route }) => ({
@@ -29,6 +29,7 @@ function Tabs() {
     <Tab.Screen name="Home" component={Home} options={{ title: 'Northstar University', tabBarLabel: 'Home' }} />
     <Tab.Screen name="Courses" component={Catalog} />
     <Tab.Screen name="Schedule" component={Schedule} />
+    <Tab.Screen name="Rooms" component={RoomFinder} options={{ title: 'Campus Room Finder', tabBarLabel: 'Rooms' }} />
     <Tab.Screen name="Records" component={Records} options={{ title: 'Academic records', tabBarLabel: 'Records' }} />
     <Tab.Screen name="Profile" component={Profile} />
   </Tab.Navigator>;
@@ -45,7 +46,6 @@ export function Routes() {
         <Stack.Screen name="Attendance" component={Attendance} />
         <Stack.Screen name="Grades" component={Grades} options={{ title: 'Grade sheet' }} />
         <Stack.Screen name="Billing" component={Billing} />
-        <Stack.Screen name="Advisor" component={Advisor} options={{ title: 'Course advisor' }} />
       </> : <Stack.Screen name="Login" component={Login} options={{ headerShown: false }} />}
     </Stack.Navigator>
   </NavigationContainer>;
