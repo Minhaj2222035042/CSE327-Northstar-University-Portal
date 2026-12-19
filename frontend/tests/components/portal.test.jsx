@@ -62,10 +62,10 @@ test("login validates blank ID and displays a rejected sign-in", async () => {
   expect(signIn).not.toHaveBeenCalled();
   await user.clear(screen.getByLabelText("University ID"));
   await user.type(screen.getByLabelText("University ID"), student.id);
-  await user.selectOptions(screen.getByLabelText("Role"), "Student");
+  expect(screen.queryByLabelText("Role")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Sign In" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Invalid credentials");
-  expect(signIn).toHaveBeenCalledWith({ userId: student.id, password: "fictional", role: "Student" });
+  expect(signIn).toHaveBeenCalledWith({ userId: student.id, password: "fictional" });
 });
 
 test("guest session restoration guards the dashboard and rejects unexpected account roles", async () => {
@@ -118,21 +118,18 @@ test("retry replaces a failed response and session expiry returns to login", asy
   expect(await screen.findByRole("button", { name: "Sign In" })).toBeVisible();
 });
 
-test("student pages render scoped records, support filtering and preserve empty states", async () => {
+test("student pages render scoped records, include semester history and hide registration and catalog", async () => {
   const data = snapshot();
   data.studentInvoices = [{ id: "INV", studentId: student.id, amount: 650, status: "Pending", description: "Tuition" }];
   const { user } = mount(path => path === "/api/auth/me" ? success({ user: student }) : success({ data }));
   expect(await screen.findByRole("heading", { name: /Welcome, Fictional Student/ })).toBeVisible();
-  expect(screen.getByText("100.0%")).toBeVisible();
+  expect(within(screen.getByRole("img", { name: /Present 1, late 0, absent 0/ })).getByText("100.0%")).toBeVisible();
   expect(screen.queryByRole("button", { name: /Admin Workspace/ })).toBeNull();
   expect(screen.queryByText(/course advisor|recommendations/i)).toBeNull();
   const navigate = name => user.click(screen.getByRole("button", { name }));
-  await navigate(/Course Catalog/);
-  expect(screen.getByRole("heading", { name: section.title })).toBeVisible();
-  await user.type(screen.getByPlaceholderText(/Search by course code/), "no match");
-  expect(screen.queryByRole("heading", { name: section.title })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Course Catalog|Registration/ })).toBeNull();
   for (const [menu, content] of [
-    [/Registration/, /Course Registration/], [/Class Schedule/, /Class Schedule/],
+    [/Semester History/, /Semester History/], [/Class Schedule/, /Class Schedule/],
     [/Attendance/, /Attendance/], [/Grade Sheet/, /Grade Sheet/],
     [/Campus Room Finder/, /Campus Room Finder/], [/Billing/, /Billing/], [/Profile/, /Fictional Student/],
   ]) {
@@ -141,7 +138,18 @@ test("student pages render scoped records, support filtering and preserve empty 
   }
 });
 
-test("faculty sees assigned academic and pay pages and can submit roster marks", async () => {
+test("admin retains student catalog search and registration", async () => {
+  const data = snapshot();
+  const { user } = mount(path => path === "/api/auth/me" ? success({ user: admin }) : success({ data }));
+  await user.click(await screen.findByRole("button", { name: "Student: Course Catalog" }));
+  expect(screen.getByRole("heading", { name: section.title })).toBeVisible();
+  await user.type(screen.getByPlaceholderText(/Search by course code/), "no match");
+  expect(screen.queryByRole("heading", { name: section.title })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Student: Registration" }));
+  expect(within(screen.getByRole("main")).getByRole("heading", { name: /Course Registration/, level: 2 })).toBeVisible();
+});
+
+test("faculty sees assigned academic pages and can submit roster marks", async () => {
   const { user, fetch } = mount((path, options) => {
     if (path === "/api/auth/me") return success({ user: faculty });
     if (options.method === "PUT") return success({});
@@ -154,7 +162,8 @@ test("faculty sees assigned academic and pay pages and can submit roster marks",
   expect(await screen.findByRole("status")).toHaveTextContent("Attendance saved");
   const write = fetch.mock.calls.find(([url]) => url.endsWith("/QA-1/attendance"));
   expect(JSON.parse(write[1].body)).toMatchObject({ facultyId: faculty.id, marks: { [student.id]: "Present" } });
-  for (const name of ["Assigned Sections", "Student Roster", "Grade Entry", "Payment History"]) {
+  expect(screen.queryByRole("button", { name: "Payment History" })).toBeNull();
+  for (const name of ["Assigned Courses & Sections", "Student Roster", "Grade Entry", "Semester History"]) {
     await user.click(screen.getByRole("button", { name: new RegExp(name) }));
     expect(within(screen.getByRole("main")).getByRole("heading", { name: new RegExp(name), level: 2 })).toBeVisible();
   }
@@ -294,8 +303,8 @@ test("Faculty payroll filters by month and status and totals net payments", asyn
     { id: "salary", facultyId: faculty.id, month: "2025-02", type: "Salary", basic: 900, allowance: 100, deduction: 50, status: "Paid" },
     { id: "bonus", facultyId: faculty.id, month: "2025-03", type: "Honorarium", basic: 300, allowance: 0, deduction: 20, status: "Pending" },
   ];
-  const { user } = mount(path => path === "/api/auth/me" ? success({ user: faculty }) : success({ data }));
-  await user.click(await screen.findByRole("button", { name: "Payment History" }));
+  const user = userEvent.setup();
+  render(<PortalContext.Provider value={{ data, selectedFacultyId: faculty.id }}><FacultyPortal page="Payment History" /></PortalContext.Provider>);
   expect(screen.getByRole("status")).toHaveTextContent("2 records");
   await user.selectOptions(screen.getByLabelText("Pay month"), "2025-03");
   expect(screen.getByRole("status")).toHaveTextContent(/1 records.*BDT 280/);
@@ -304,5 +313,3 @@ test("Faculty payroll filters by month and status and totals net payments", asyn
   await user.click(screen.getByRole("button", { name: "Clear filters" }));
   expect(screen.getByRole("status")).toHaveTextContent(/2 records.*BDT 1,230/);
 });
-
-
