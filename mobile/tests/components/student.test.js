@@ -4,10 +4,10 @@ import * as SecureStore from 'expo-secure-store';
 import { request } from '../../src/api/client';
 import { SessionProvider, useSession } from '../../src/auth/SessionContext';
 import Login from '../../src/screens/Login';
+import { RoomFinder } from '../../src/components/Room';
 import Schedule from '../../src/screens/Schedule';
 import { Attendance, Billing, Grades, Profile } from '../../src/screens/Records';
 import Home from '../../src/screens/Home';
-import { Explanation } from '../../src/screens/Advisor';
 import { Catalog, CourseDetails, SectionDetails } from '../../src/screens/Courses';
 import { usePortal } from '../../src/hooks/useResource';
 import { Routes } from '../../src/navigation/App';
@@ -78,6 +78,27 @@ beforeEach(() => {
 
 afterEach(() => jest.restoreAllMocks());
 
+test('room finder searches catalog sections and handles missing routes', () => {
+  render(<RoomFinder />);
+  const search = screen.getByLabelText('Search classrooms');
+  fireEvent.changeText(search, 'missing');
+  expect(screen.getByText('No matching sections.')).toBeTruthy();
+  fireEvent.changeText(search, '201');
+  fireEvent.press(screen.getByText('How to Get There'));
+  expect(screen.getByText('Navigation instructions are not available for this classroom.')).toBeTruthy();
+});
+
+test('room details display verified steps in order', () => {
+  usePortal.mockReturnValue({ data: { sections: [{ ...section, classroom: {
+    building: 'Fixture Hall', floor: '2', start: 'Fixture entrance', steps: ['Fixture step A','Fixture step B'],
+  }}] } });
+  render(<RoomFinder />);
+  fireEvent.changeText(screen.getByLabelText('Search classrooms'), 'hall');
+  fireEvent.press(screen.getByText('Room Details'));
+  fireEvent.press(screen.getAllByText('How to Get There').at(-1));
+  expect(screen.getByText('2. Fixture step B')).toBeTruthy();
+});
+
 test('login validates missing input, toggles password and handles credential errors', async () => {
   SecureStore.getItemAsync.mockResolvedValue(null);
   request.mockRejectedValueOnce(new Error('University ID, password or role is incorrect.'));
@@ -105,6 +126,7 @@ test('restoration gates routes and an expired session returns to login', async (
   render(<SessionProvider><Routes /></SessionProvider>);
   expect(await screen.findByText('Student')).toBeTruthy();
   expect(screen.queryByText('Login')).toBeNull();
+  expect(screen.queryByText('Advisor')).toBeNull();
 });
 
 test('section cards and schedule render live section details; drop requires confirmation', async () => {
@@ -164,6 +186,9 @@ test('home and billing show backend totals, published progress and recorded regi
   expect(screen.getByText('Semester · Fall')).toBeTruthy();
   expect(screen.getByText('Completed credits')).toBeTruthy();
   expect(screen.getByText('QA101 · Fixture Course · Section 2')).toBeTruthy();
+  expect(screen.queryByText(/course advisor|recommendations/i)).toBeNull();
+  fireEvent.press(screen.getByText('Browse courses'));
+  expect(navigation.navigate).toHaveBeenCalledWith('Courses');
   fireEvent.press(screen.getByText('View timetable'));
   expect(navigation.navigate).toHaveBeenCalledWith('Schedule');
   first.unmount();
@@ -205,15 +230,4 @@ test('session recovery retries a connection loss and profile logout removes the 
   expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith('northstar.student.session');
   expect(request).toHaveBeenCalledWith('/auth/logout', { token, method: 'POST' });
   expect(screen.queryByText('Fixture Student')).toBeNull();
-});
-
-test('advisor displays rejection explanations and omits registration for an ineligible section', () => {
-  render(<Explanation suggested={new Set()} onOpen={jest.fn()} course={{
-    code: 'QA201', title: 'Planning fixture', credits: 3, status: 'ineligible',
-    reasons: [], rejectionReasons: ['Missing prerequisites: QA101.'],
-    prerequisites: [{ code: 'QA101', met: false }],
-    sections: [{ id: 's', section: '1', schedule: 'Tue', availableSeats: 5, reasons: [], status: 'eligible' }],
-  }} />);
-  expect(screen.getByText('Missing prerequisites: QA101.')).toBeTruthy();
-  expect(screen.queryByText('Review section 1')).toBeNull();
 });

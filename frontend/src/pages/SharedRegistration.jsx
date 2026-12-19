@@ -1,10 +1,11 @@
+import { Room } from "./Rooms";
 import { useState } from "react";
 import { usePortal } from "../context/usePortal.js";
 
-export default function SharedRegistration({ studentId, initialQuery = "" }) {
+export default function SharedRegistration({ studentId }) {
   const { data, actor, commitChange } = usePortal();
 
-  const [query, setQuery] = useState(initialQuery);
+  const [query, setQuery] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState(false);
   const [pending, setPending] = useState(false);
@@ -95,6 +96,7 @@ export default function SharedRegistration({ studentId, initialQuery = "" }) {
               <p className="mt-3 text-sm text-slate-500">
                 {section.schedule || "Schedule TBA"}
               </p>
+                <Room section={section} />
 
               <p className="mt-2 text-sm">
                 Credits: {section.credits ?? "TBA"}

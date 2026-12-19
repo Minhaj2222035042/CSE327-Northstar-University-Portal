@@ -125,6 +125,7 @@ test("student pages render scoped records, support filtering and preserve empty 
   expect(await screen.findByRole("heading", { name: /Welcome, Fictional Student/ })).toBeVisible();
   expect(screen.getByText("100.0%")).toBeVisible();
   expect(screen.queryByRole("button", { name: /Admin Workspace/ })).toBeNull();
+  expect(screen.queryByText(/course advisor|recommendations/i)).toBeNull();
   const navigate = name => user.click(screen.getByRole("button", { name }));
   await navigate(/Course Catalog/);
   expect(screen.getByRole("heading", { name: section.title })).toBeVisible();
@@ -133,7 +134,7 @@ test("student pages render scoped records, support filtering and preserve empty 
   for (const [menu, content] of [
     [/Registration/, /Course Registration/], [/Class Schedule/, /Class Schedule/],
     [/Attendance/, /Attendance/], [/Grade Sheet/, /Grade Sheet/],
-    [/Course Advisor/, /Course Advisor/], [/Billing/, /Billing/], [/Profile/, /Fictional Student/],
+    [/Campus Room Finder/, /Campus Room Finder/], [/Billing/, /Billing/], [/Profile/, /Fictional Student/],
   ]) {
     await navigate(menu);
     expect(within(screen.getByRole("main")).getByRole("heading", { name: content, level: 2 })).toBeVisible();
@@ -227,29 +228,23 @@ test("standalone Faculty portal reports an empty assignment list", () => {
   expect(screen.getByText("No assigned sections.")).toBeVisible();
 });
 
-test("student advisor displays backend explanations and opens filtered registration", async () => {
-  const data = snapshot();
-  const { user, fetch } = mount(path => {
-    if (path === "/api/auth/me") return success({ user: student });
-    if (!path.startsWith("/api/students/me/recommendations")) return success({ data });
-    return success({
-      semester: "Fall", terms: ["Fall"], totalRecommendedCredits: 3, suggestedSections: [],
-      constraints: { publishedHistoryAvailable: true },
-      recommendations: [
-        { id: section.code, code: section.code, title: section.title, credits: 3, status: "eligible", rank: 1,
-          reasons: ["All configured prerequisites have published passing grades."], rejectionReasons: [], prerequisites: [], sections: [] },
-        { id: "QA202", code: "QA202", title: "Advanced Testing", credits: 3, status: "ineligible",
-          reasons: [], rejectionReasons: ["Missing prerequisites: QA101."], prerequisites: [], sections: [] },
-      ],
-    });
-  });
-  await user.click(await screen.findByRole("button", { name: "Course Advisor" }));
-  await user.type(screen.getByRole("spinbutton", { name: /planning credit budget/i }), "6");
-  await user.click(screen.getByRole("button", { name: "Generate recommendations" }));
-  expect(await screen.findByText("Missing prerequisites: QA101.")).toBeVisible();
-  expect(fetch.mock.calls.some(([url]) => new URL(url).searchParams.get("creditBudget") === "6")).toBe(true);
-  await user.click(screen.getByRole("button", { name: "Review registration" }));
-  expect(screen.getByPlaceholderText("Search course code or title")).toHaveValue(section.code);
+test("a direct advisor URL leaves students on the dashboard without requesting recommendations", async () => {
+  const previous = window.location.href;
+  try {
+    window.history.replaceState(null, "", "/course-advisor");
+    const { fetch } = mount(path => path === "/api/auth/me" ? success({ user: student }) : success({ data: snapshot() }));
+    expect(await screen.findByRole("heading", { name: /Welcome, Fictional Student/ })).toBeVisible();
+    expect(screen.queryByText(/course advisor|recommendations/i)).toBeNull();
+    expect(fetch.mock.calls.some(([url]) => String(url).includes("/recommendations"))).toBe(false);
+  } finally {
+    window.history.replaceState(null, "", previous);
+  }
+});
+
+test("administrators retain their local planning tool", async () => {
+  const { user } = mount(path => path === "/api/auth/me" ? success({ user: admin }) : success({ data: snapshot() }));
+  await user.click(await screen.findByRole("button", { name: "Student: Course Advisor" }));
+  expect(screen.getByRole("button", { name: "Generate Recommendations" })).toBeVisible();
 });
 
 test("activity search and role filters preserve the recorded actor and action", async () => {

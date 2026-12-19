@@ -1,4 +1,5 @@
 const { createHash, randomUUID } = require("node:crypto");
+const rooms = require("./classrooms");
 const router = require("express").Router();
 const db = require("./config/db");
 const { requireSession } = require("./authRoutes");
@@ -6,7 +7,6 @@ const { loadPortal, query } = require("./portalData");
 const { portalSchema } = require("./portalSchema");
 const { conflictingSection, missingPrerequisites } = require("./enrollmentRules");
 const { gradePoints } = require("./academicSummary");
-const { advise } = require("./courseAdvisor");
 
 const allowedGrades = new Set(Object.keys(gradePoints));
 const allowedMarks = new Set(["Present", "Late", "Absent"]);
@@ -101,20 +101,6 @@ router.get("/portal", requireSession, async (req, res) => {
   res.set("Cache-Control", "no-store");
   const data = await transaction(connection => loadPortal(connection, req.user), true);
   res.json({ success: true, data });
-});
-
-router.get("/students/me/recommendations", requireSession, async (req, res) => {
-  requireCondition(req.user.role === "Student", "Permission denied.", 403);
-  const semester = req.query.semester === undefined ? undefined : text(req.query.semester, 40, "semester");
-  const rawBudget = req.query.creditBudget;
-  requireCondition(rawBudget === undefined || (typeof rawBudget === "string" && /^[1-9]\d?$/.test(rawBudget)),
-    "Enter a planning credit budget between 1 and 99.");
-  const creditBudget = rawBudget === undefined ? undefined : Number(rawBudget);
-  res.set("Cache-Control", "no-store");
-  const data = await transaction(connection => loadPortal(connection, req.user, { advisorOnly: true }), true);
-  const result = advise(data, { semester, creditBudget });
-  requireCondition(!semester || result.semester, "Select a semester offered in the active catalog.");
-  res.json({ success: true, ...result });
 });
 
 router.post("/registrations", requireSession, mutation(async (connection, req) => {
@@ -281,6 +267,17 @@ router.put("/sections/:sectionId/grades", requireSession, mutation(async (connec
   });
 }));
 
+router.put("/admin/classrooms", requireSession, (req, res) => {
+  authorize(req.user, "Admin");
+  rooms.save(text(req.body?.room, 50, "room"), req.body);
+  res.json({ success: true });
+});
+
+// Serialize booking writers even when no section exists yet.
+async function lockBookings(connection) {
+  await query(connection, "SELECT user_id FROM portal_users WHERE role = 'Admin' ORDER BY user_id LIMIT 1 FOR UPDATE");
+}
+
 router.post("/admin/sections", requireSession, mutation(async (connection, req) => {
   authorize(req.user, "Admin");
   const body = req.body || {};
@@ -294,6 +291,7 @@ router.post("/admin/sections", requireSession, mutation(async (connection, req) 
   requireCondition(sectionTerms || !semester, "Saving a section term requires the official Northstar database setup. Contact the portal administrator.", 409);
   const capacity = ["number", "string"].includes(typeof body.capacity) ? Number(body.capacity) : NaN;
   requireCondition(Number.isInteger(capacity) && capacity > 0 && capacity <= 2147483647, "Capacity must be a positive integer.");
+  await lockBookings(connection);
   const old = body.id ? await sectionForUpdate(connection, text(body.id, 40, "section ID")) : null;
   if (old) {
     const roster = await activeRoster(connection, old.section_id, enrollmentDrops);
@@ -314,6 +312,13 @@ router.post("/admin/sections", requireSession, mutation(async (connection, req) 
   const values = [code, number, capacity, body.schedule === undefined && old ? old.schedule_text : schedule,
     body.room === undefined && old ? old.room : room];
   if (sectionTerms) values.push(body.semester === undefined && old ? old.semester : semester);
+  if (!old || old.is_active) await rooms.checkBooking(connection, {
+    section_id: id, schedule_text: values[3], room: values[4], semester: values[5],
+  });
+  if (old && old.room !== values[4]) await audit(connection, req.user, {
+    action: "Classroom changed", type: "Section", id, sectionId: id,
+    previousValue: old.room, newValue: values[4],
+  });
   if (old) {
     await query(connection, `UPDATE sections SET course_code = ?, section_number = ?, capacity = ?,
       schedule_text = ?, room = ?${sectionTerms ? ", semester = ?" : ""} WHERE section_id = ?`, [...values, id]);
@@ -331,6 +336,7 @@ router.post("/admin/sections", requireSession, mutation(async (connection, req) 
 
 router.patch("/admin/sections/:sectionId", requireSession, mutation(async (connection, req) => {
   authorize(req.user, "Admin");
+  await lockBookings(connection);
   const section = await sectionForUpdate(connection, text(req.params.sectionId, 40, "section ID"));
   const id = section.section_id;
   const { active, facultyId } = req.body || {};
@@ -338,6 +344,7 @@ router.patch("/admin/sections/:sectionId", requireSession, mutation(async (conne
   let change;
   if (active !== undefined) {
     requireCondition(typeof active === "boolean", "Enter a valid section status.");
+    if (active) await rooms.checkBooking(connection, section);
     await query(connection, "UPDATE sections SET is_active = ? WHERE section_id = ?", [active, id]);
     change = { action: active ? "Section restored" : "Section archived", previousValue: Boolean(section.is_active), newValue: active };
   } else {

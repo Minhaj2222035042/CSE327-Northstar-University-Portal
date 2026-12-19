@@ -1,3 +1,4 @@
+import { Room, Upcoming } from "./Rooms";
 import { usePortal } from "../context/usePortal.js";
 import { getEnrolledSections, getStudentAttendance, getStudentGrades } from "../services/portalSelectors.js";
 
@@ -44,6 +45,7 @@ export default function StudentDashboard() {
           and academic progress in one place.
         </p>
       </section>
+      <Upcoming sections={courses} />
 
       <section className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map((card) => (
@@ -111,7 +113,8 @@ export default function StudentDashboard() {
                   <td className="px-6 py-4">
                     {course.credits ?? "TBA"}
                   </td>
-                  <td className="px-6 py-4">{course.schedule || "TBA"}{course.room ? ` · ${course.room}` : ""}</td>
+                  <td className="px-6 py-4">{course.schedule || "TBA"}
+                    <Room section={course} /></td>
                   <td className="px-6 py-4">
                     <span className="rounded-full bg-green-100 px-3 py-1 text-xs font-medium text-green-700">
                       {course.status}

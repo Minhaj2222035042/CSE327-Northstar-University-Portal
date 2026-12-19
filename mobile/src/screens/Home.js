@@ -1,3 +1,4 @@
+import { Room } from '../components/Room';
 import { Text, View } from 'react-native';
 import { useSession } from '../auth/SessionContext';
 import { Button, Card, colors, Metric, Page, styles } from '../components/ui';
@@ -39,7 +40,8 @@ export default function Home({ navigation }) {
         {upcoming.length === 0 && <Text style={styles.body}>No weekly meeting times are available.</Text>}
         {upcoming.map((meeting, index) => <View key={`${meeting.section.id}-${meeting.day}-${meeting.start}-${index}`}>
           <Text style={styles.label}>{meeting.section.code} · {meeting.section.title}</Text>
-          <Text style={styles.body}>{meeting.dayLabel} · {formatMeetingTime(meeting)}{meeting.section.room ? ` · Room ${meeting.section.room}` : ''}</Text>
+          <Text style={styles.body}>{meeting.dayLabel} · {formatMeetingTime(meeting)}</Text>
+          <Room section={meeting.section} />
         </View>)}
         <Button label="View timetable" onPress={() => navigation.navigate('Schedule')} secondary />
       </Card>
@@ -49,9 +51,9 @@ export default function Home({ navigation }) {
           {sections.length} registered · {sections.every(section => section.credits != null)
             ? `${sections.reduce((total, section) => total + section.credits, 0)} credits` : 'Credit total unavailable'}
         </Text>}
-        {sections.length ? sections.map(section => <Text key={section.id} style={styles.body}>
+        {sections.length ? sections.map(section => <View key={section.id}><Text style={styles.body}>
           {section.code} · {section.title} · Section {section.section}
-        </Text>) : <Text style={styles.body}>You have no registered courses.</Text>}
+        </Text><Room section={section} /></View>) : <Text style={styles.body}>You have no registered courses.</Text>}
       </Card>
       <Card>
         <Text accessibilityRole="header" style={styles.heading}>Outstanding fees</Text>
@@ -59,9 +61,6 @@ export default function Home({ navigation }) {
         <Button label="Billing" onPress={() => navigation.navigate('Billing')} secondary />
       </Card>
     </>}
-    <View style={styles.row}>
-      <Button label="Browse courses" onPress={() => navigation.navigate('Courses')} stretch />
-      <Button label="Course advisor" onPress={() => navigation.navigate('Advisor')} secondary stretch />
-    </View>
+    <Button label="Browse courses" onPress={() => navigation.navigate('Courses')} />
   </Page>;
 }

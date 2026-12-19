@@ -1,3 +1,4 @@
+import { Room } from "./Rooms";
 import { usePortal } from "../context/usePortal.js";
 
 import { useState } from "react";
@@ -88,7 +89,8 @@ export default function CourseCatalog() {
                   {course.sections.map(section => (
                     <li className="rounded-lg bg-slate-50 p-3" key={section.id}>
                       <p className="font-semibold">Section {section.section} · {section.faculty}</p>
-                      <p>{section.schedule || "Schedule TBA"}{section.room ? ` · ${section.room}` : ""}</p>
+                      <p>{section.schedule || "Schedule TBA"}</p>
+                      <Room section={section} />
                       <p>{Math.max(0, section.capacity - section.enrolled)} of {section.capacity} seats available</p>
                     </li>
                   ))}

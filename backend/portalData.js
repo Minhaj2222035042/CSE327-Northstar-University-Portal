@@ -26,7 +26,7 @@ function details(value) {
   }
 }
 
-async function loadPortal(connection, user, { advisorOnly = false } = {}) {
+async function loadPortal(connection, user) {
   const id = user.id;
   const admin = user.role === "Admin";
   const student = user.role === "Student";
@@ -63,6 +63,8 @@ async function loadPortal(connection, user, { advisorOnly = false } = {}) {
   const sections = await query(connection, `
     SELECT s.section_id AS id, s.course_code AS code, c.course_title AS title, s.section_number AS section,
            s.faculty_id AS facultyId, s.capacity, c.credits, s.schedule_text AS schedule, s.room,
+           (SELECT MAX(h.activity_timestamp) FROM activity_history h
+            WHERE h.section_id = s.section_id AND h.activity_type = 'Classroom changed') AS roomChangedAt,
            ${schema.sectionTerms ? "s.semester" : "NULL"} AS semester, s.is_active AS active, ${courseActive} AS courseActive,
            (SELECT COUNT(*) FROM enrollments e WHERE e.section_id = s.section_id${activeEnrollment}) AS enrolled,
            (EXISTS (SELECT 1 FROM attendance_sessions a WHERE a.section_id = s.section_id) OR
@@ -76,18 +78,19 @@ async function loadPortal(connection, user, { advisorOnly = false } = {}) {
     SELECT r.section_id AS sectionId, r.student_id AS studentId, r.grade, r.semester, r.published_at AS publishedAt,
            s.course_code AS code
     FROM published_grades r JOIN sections s USING (section_id) WHERE 1 = 1` + academicScope, scoped);
+  const rooms = require("./classrooms");
+  const directory = rooms.directory();
   const catalogSections = sections.map(section => ({
     ...section, active: Boolean(section.active), courseActive: Boolean(section.courseActive), enrolled: Number(section.enrolled),
     academicLocked: Boolean(section.academicLocked),
-    ...(student && { meetings: scheduledMeetings(section.schedule) }),
+    meetings: scheduledMeetings(section.schedule),
+    classroom: directory[rooms.key(section.room)] || null,
+    facultyName: facultyRows.find(person => person.id === section.facultyId)?.name || null,
     credits: section.credits === null ? null : Number(section.credits),
   }));
   const catalogCourses = courses.map(course => ({
     ...course, active: Boolean(course.active), credits: course.credits === null ? null : Number(course.credits),
   }));
-  if (advisorOnly) return {
-    courses: catalogCourses, sections: catalogSections, enrollments, published, advisorRules, faculty: facultyRows,
-  };
   const enrollmentHistory = admin ? await query(connection, `
     SELECT enrollment_id AS id, student_id AS studentId, section_id AS sectionId, enrolled_at AS enrolledAt,
            ${schema.enrollmentDrops ? "dropped_at" : "NULL"} AS droppedAt

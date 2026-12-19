@@ -46,4 +46,10 @@ function missingPrerequisites(codes, passed) {
   return codes.filter(code => !passed.has(code.toUpperCase()));
 }
 
-module.exports = { conflictingSection, scheduledMeetings, missingPrerequisites };
+function completeSchedule(schedule) {
+  if (!schedule || schedule.replace(meetings, "").replace(/[,;\s]/g, "")) return false;
+  return [...schedule.matchAll(meetings)].every(([part]) =>
+    scheduledMeetings(part).some(slot => slot.end > slot.start));
+}
+
+module.exports = { completeSchedule, conflictingSection, scheduledMeetings, missingPrerequisites };
