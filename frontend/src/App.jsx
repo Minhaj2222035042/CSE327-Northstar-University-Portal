@@ -45,9 +45,8 @@ const studentMenu = [
 const facultyMenu = [
   "Dashboard",
   "Profile",
-  "Assigned Sections",
-  "Assigned Courses",
-  "Class Schedule",
+  "Assigned Courses & Sections",
+
   "Campus Room Finder",
   "Student Roster",
   "Record Attendance",
@@ -302,7 +301,7 @@ export function PortalApp() {
     // FACULTY PORTAL
     // =====================================
 
-    if (page === "Campus Room Finder" || (isFacultyPage && ["Assigned Courses", "Class Schedule"].includes(page))) {
+    if (page === "Campus Room Finder") {
       return <Finder title={page} facultyId={isFacultyPage ? selectedFacultyId : undefined} />;
     }
     if (isFacultyPage) {
@@ -342,7 +341,7 @@ export function PortalApp() {
       if (
         [
           "Dashboard",
-          "Assigned Sections",
+          "Assigned Courses & Sections",
           "Semester History",
           "Student Roster",
         ].includes(page)
