@@ -5,14 +5,15 @@ import "./LoginPage.css";
 export default function LoginPage({ onLogin }) {
   const [userId, setUserId] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   async function handleSubmit(e) {
     e.preventDefault();
+
     if (loading) return;
+
     setError("");
 
     if (!userId.trim() || !password) {
@@ -23,9 +24,14 @@ export default function LoginPage({ onLogin }) {
     setLoading(true);
 
     try {
-      await onLogin({ userId: userId.trim(), password, role: role || undefined });
+      await onLogin({
+        userId: userId.trim(),
+        password,
+      });
     } catch (failure) {
-      setError(failure.message || "Unable to sign in. Try again.");
+      setError(
+        failure.message || "Unable to sign in. Try again."
+      );
     } finally {
       setLoading(false);
     }
@@ -34,18 +40,24 @@ export default function LoginPage({ onLogin }) {
   return (
     <div className="ns-login-page">
       <div className="ns-login-card">
+
         <div className="ns-login-brand">
           <h1>NORTHSTAR</h1>
           <p>University Portal</p>
         </div>
 
         <h2>Welcome back</h2>
+
         <p className="ns-login-subtitle">
           Sign in to access your academic portal.
         </p>
 
         <form onSubmit={handleSubmit}>
-          <label htmlFor="userId">University ID</label>
+
+          <label htmlFor="userId">
+            University ID
+          </label>
+
           <input
             id="userId"
             type="text"
@@ -56,9 +68,12 @@ export default function LoginPage({ onLogin }) {
             required
           />
 
-          <label htmlFor="password">Password</label>
+          <label htmlFor="password">
+            Password
+          </label>
 
           <div className="ns-password-field">
+
             <input
               id="password"
               type={showPassword ? "text" : "password"}
@@ -75,15 +90,8 @@ export default function LoginPage({ onLogin }) {
             >
               {showPassword ? "Hide" : "Show"}
             </button>
-          </div>
 
-          <label htmlFor="role">Role</label>
-          <select id="role" className="ns-login-role" value={role} onChange={e => setRole(e.target.value)}>
-            <option value="">Use account role</option>
-            <option>Student</option>
-            <option>Faculty</option>
-            <option>Admin</option>
-          </select>
+          </div>
 
           {error && (
             <p className="ns-login-error" role="alert">
@@ -91,16 +99,22 @@ export default function LoginPage({ onLogin }) {
             </p>
           )}
 
-          <button type="submit" className="ns-login-submit" disabled={loading} aria-busy={loading}>
+          <button
+            type="submit"
+            className="ns-login-submit"
+            disabled={loading}
+            aria-busy={loading}
+          >
             {loading ? "Signing in..." : "Sign In"}
           </button>
+
         </form>
 
         <div className="ns-login-footer">
           Student · Faculty · Admin
         </div>
+
       </div>
     </div>
   );
 }
-

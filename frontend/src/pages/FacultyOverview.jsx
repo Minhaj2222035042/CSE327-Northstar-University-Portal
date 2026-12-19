@@ -29,6 +29,11 @@ export default function FacultyOverview({ page, facultyId }) {
   const [semester, setSemester] = useState(CURRENT_SEMESTER);
   const [sectionId, setSectionId] = useState("");
   const [query, setQuery] = useState("");
+  const [courseQuery, setCourseQuery] = useState("");
+  const [building, setBuilding] = useState("");
+  const [floor, setFloor] = useState("");
+
+  const isMergedPage = page === "Assigned Courses & Sections";
 
   const isCurrentSemester = semester === CURRENT_SEMESTER;
 
@@ -65,6 +70,37 @@ export default function FacultyOverview({ page, facultyId }) {
       students: getRoster(data, section.id),
     }));
 
+  const totalCourses = new Set(
+    sections.map(section => section.code)
+  ).size;
+
+  const buildings = [...new Set(
+    sections.map(section => section.classroom?.building)
+      .filter(Boolean)
+  )].sort();
+
+  const floors = [...new Set(
+    sections.map(section => section.classroom?.floor)
+      .filter(value => value != null && value !== "")
+      .map(String)
+  )].sort();
+
+  const visibleSections = isMergedPage
+    ? sections.filter(section => {
+        const searchText = [
+          section.code,
+          section.title,
+          section.section,
+          section.room,
+          section.classroom?.building,
+        ].join(" ").toLowerCase();
+
+        return searchText.includes(courseQuery.trim().toLowerCase())
+          && (!building || section.classroom?.building === building)
+          && (!floor || String(section.classroom?.floor) === floor);
+      })
+    : sections;
+
   const selected =
     sections.find(section => section.id === sectionId) ||
     sections[0];
@@ -90,6 +126,9 @@ export default function FacultyOverview({ page, facultyId }) {
     setSemester(nextSemester);
     setSectionId("");
     setQuery("");
+    setCourseQuery("");
+    setBuilding("");
+    setFloor("");
   }
 
   const semesterIndex = semesters.indexOf(semester);
@@ -236,6 +275,7 @@ export default function FacultyOverview({ page, facultyId }) {
       <section className="grid gap-4 sm:grid-cols-2">
 
         {[
+          ...(isMergedPage ? [["Assigned Courses", totalCourses]] : []),
           ["Assigned Sections", sections.length],
           ["Total Enrollments", totalEnrollments],
         ].map(([label, value]) => (
@@ -304,6 +344,72 @@ export default function FacultyOverview({ page, facultyId }) {
         </section>
       )}
 
+      {isMergedPage && (
+        <section className={panel}>
+          <h3 className="text-lg font-bold">
+            Find Courses & Sections
+          </h3>
+
+          <div className="mt-4 grid gap-3 md:grid-cols-3">
+            <input
+              aria-label="Search courses"
+              placeholder="Course code, name, section or room"
+              value={courseQuery}
+              onChange={e => setCourseQuery(e.target.value)}
+              className="min-h-11 rounded-xl border border-slate-200 p-3 text-sm"
+            />
+
+            <select
+              aria-label="Filter by building"
+              value={building}
+              onChange={e => setBuilding(e.target.value)}
+              className="min-h-11 rounded-xl border border-slate-200 p-3 text-sm"
+            >
+              <option value="">All Buildings</option>
+              {buildings.map(item => (
+                <option key={item} value={item}>{item}</option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Filter by floor"
+              value={floor}
+              onChange={e => setFloor(e.target.value)}
+              className="min-h-11 rounded-xl border border-slate-200 p-3 text-sm"
+            >
+              <option value="">All Floors</option>
+              {floors.map(item => (
+                <option key={item} value={item}>{item}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="mt-4 flex items-center justify-between gap-3">
+            <p className="text-sm text-slate-500">
+              Showing {visibleSections.length} of {sections.length} sections
+            </p>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCourseQuery("");
+                setBuilding("");
+                setFloor("");
+              }}
+              className="min-h-11 rounded-lg bg-cyan-50 px-4 py-2 text-sm font-semibold text-cyan-700"
+            >
+              Clear Filters
+            </button>
+          </div>
+
+          {!visibleSections.length && sections.length > 0 && (
+            <p className="mt-4 text-sm text-slate-500">
+              No matching courses or sections found.
+            </p>
+          )}
+        </section>
+      )}
+
       {/* Empty Semester State */}
       {!sections.length ? (
 
@@ -364,7 +470,7 @@ export default function FacultyOverview({ page, facultyId }) {
               onChange={e => setSectionId(e.target.value)}
               className="rounded-xl border border-slate-200 p-3"
             >
-              {sections.map(section => (
+              {visibleSections.map(section => (
                 <option
                   key={section.id}
                   value={section.id}
@@ -436,7 +542,7 @@ export default function FacultyOverview({ page, facultyId }) {
         /* Assigned Course Cards */
         <section className="grid gap-5 md:grid-cols-2">
 
-          {sections.map(section => (
+          {visibleSections.map(section => (
 
             <article key={section.id} className={panel}>
 
