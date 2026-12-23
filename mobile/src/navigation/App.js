@@ -11,6 +11,7 @@ import Home from '../screens/Home';
 import { Catalog, CourseDetails, SectionDetails } from '../screens/Courses';
 import { RoomFinder } from '../components/Room';
 import Schedule from '../screens/Schedule';
+import StudyMaterials from '../screens/StudyMaterials';
 import { Attendance, Billing, Grades, Profile, Records } from '../screens/Records';
 
 const Tab = createBottomTabNavigator();
@@ -44,6 +45,7 @@ export function Routes() {
         <Stack.Screen name="CourseDetails" component={CourseDetails} options={{ title: 'Course details' }} />
         <Stack.Screen name="SectionDetails" component={SectionDetails} options={{ title: 'Section details' }} />
         <Stack.Screen name="Attendance" component={Attendance} />
+        <Stack.Screen name="Study Materials" component={StudyMaterials} />
         <Stack.Screen name="Grades" component={Grades} options={{ title: 'Grade sheet' }} />
         <Stack.Screen name="Billing" component={Billing} />
       </> : <Stack.Screen name="Login" component={Login} options={{ headerShown: false }} />}

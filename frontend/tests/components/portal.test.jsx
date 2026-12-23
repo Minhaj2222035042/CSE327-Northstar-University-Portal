@@ -313,3 +313,21 @@ test("Faculty payroll filters by month and status and totals net payments", asyn
   await user.click(screen.getByRole("button", { name: "Clear filters" }));
   expect(screen.getByRole("status")).toHaveTextContent(/2 records.*BDT 1,230/);
 });
+
+test.each([student, faculty])("Study Materials navigation and controls for $role", async account => {
+  const { user } = mount(path => {
+    if (path === "/api/auth/me") return success({ user: account });
+    if (path === "/api/materials") return success({
+      sections: [{ section_id: "a", course_code: "QA101", section_number: "4", semester: "Spring" }],
+      materials: [{ section_id: "a", material_id: "7", title: "Intro", lecture_number: "01",
+        original_file_name: "intro.pdf", file_type: "application/pdf", uploaded_at: "2025-01-01" }],
+    });
+    return success({ data: snapshot() });
+  });
+  await user.click(await screen.findByRole("button", { name: /Study Materials/ }));
+  expect(await screen.findByText("Intro")).toBeVisible();
+  expect(screen.getByText("Preview").href).toMatch(/materials\/7\/preview$/);
+  expect(Boolean(screen.queryByText("Upload"))).toBe(account.role === "Faculty");
+  await user.type(screen.getByRole("searchbox"), "xyz");
+  expect(screen.getByText("No matching materials.")).toBeVisible();
+});

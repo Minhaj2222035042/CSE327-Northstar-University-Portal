@@ -1044,6 +1044,27 @@ ALTER TABLE enrollments
 
 ALTER TABLE sections ADD COLUMN IF NOT EXISTS semester VARCHAR(40) NULL;
 
+-- Study Materials
+CREATE TABLE IF NOT EXISTS study_materials (
+  material_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  section_id VARCHAR(40) NOT NULL,
+  faculty_id VARCHAR(20) NOT NULL,
+  title VARCHAR(180) NOT NULL,
+  lecture_number VARCHAR(100) NOT NULL,
+  description TEXT NULL,
+  original_file_name VARCHAR(255) NOT NULL,
+  stored_file_name VARCHAR(64) NOT NULL UNIQUE,
+  file_path VARCHAR(120) NOT NULL,
+  file_type VARCHAR(100) NOT NULL,
+  file_size INT UNSIGNED NOT NULL,
+  uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX materials_section (section_id, uploaded_at),
+  INDEX materials_owner (faculty_id, section_id),
+  FOREIGN KEY (section_id) REFERENCES sections(section_id) ON UPDATE CASCADE ON DELETE RESTRICT,
+  FOREIGN KEY (faculty_id) REFERENCES faculty(faculty_id) ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ---------------------------------------------------------------------------
 -- CATALOG UPGRADE: allow 0 credits and 0 capacity in the original starter schema.
 -- Named nonnegative checks already exist when this file creates a fresh database.
