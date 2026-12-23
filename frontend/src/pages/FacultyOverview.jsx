@@ -1,5 +1,5 @@
-
 import { Room, Upcoming } from "./Rooms";
+import { ProfileAvatar, WeeklyRoutine } from "./AcademicDashboardWidgets.jsx";
 import { useState } from "react";
 import { usePortal } from "../context/usePortal.js";
 
@@ -139,30 +139,35 @@ export default function FacultyOverview({ page, facultyId }) {
       {/* Faculty Welcome Banner */}
       <section className="rounded-2xl bg-gradient-to-r from-slate-950 to-cyan-900 p-7 text-white">
 
-        <p className="text-sm text-cyan-300">
-          FACULTY WORKSPACE
-        </p>
+        <div className="flex flex-wrap items-center gap-5">
+          <ProfileAvatar profile={faculty} fallback="Faculty" />
+          <div>
+            <p className="text-sm text-cyan-300">
+              FACULTY WORKSPACE
+            </p>
 
-        <h2 className="mt-2 text-3xl font-bold">
-          {page === "Dashboard"
-            ? `Welcome, ${faculty?.name || "Faculty"}`
-            : page}
-        </h2>
+            <h2 className="mt-2 text-3xl font-bold">
+              {page === "Dashboard"
+                ? `Welcome, ${faculty?.name || "Faculty"}`
+                : page}
+            </h2>
 
-        <p className="mt-2 text-sm text-slate-300">
-          Faculty ID: {facultyId}
-        </p>
+            <p className="mt-2 text-sm text-slate-300">
+              Faculty ID: {facultyId}
+            </p>
 
-        {(faculty?.department || faculty?.designation) && (
-          <p className="mt-2 text-sm text-slate-300">
-            {[faculty.department, faculty.designation]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-        )}
+            {(faculty?.department || faculty?.designation) && (
+              <p className="mt-2 text-sm text-slate-300">
+                {[faculty.department, faculty.designation]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            )}
 
+          </div>
+        </div>
       </section>
-      {page === "Dashboard" && <Upcoming sections={sections} />}
+      {page === "Dashboard" && isCurrentSemester && <Upcoming sections={sections} />}
 
       {/* Semester Navigation Bar */}
       <section className={panel}>
@@ -271,13 +276,20 @@ export default function FacultyOverview({ page, facultyId }) {
 
       </section>
 
+      {isCurrentSemester && sections.some(section => !section.semester) && (
+        <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+          Active sections without a recorded semester are included in this view.
+        </p>
+      )}
+
       {/* Semester Statistics */}
-      <section className="grid gap-4 sm:grid-cols-2">
+      <section className={page === "Dashboard" ? "grid gap-4 sm:grid-cols-2 xl:grid-cols-4" : "grid gap-4 sm:grid-cols-2"}>
 
         {[
-          ...(isMergedPage ? [["Assigned Courses", totalCourses]] : []),
+          ...((isMergedPage || page === "Dashboard") ? [["Assigned Courses", totalCourses]] : []),
           ["Assigned Sections", sections.length],
           ["Total Enrollments", totalEnrollments],
+          ...(page === "Dashboard" ? [["Unique Students", new Set(sections.flatMap(section => section.students.map(student => student.id))).size]] : []),
         ].map(([label, value]) => (
           <div key={label} className={panel}>
 
@@ -297,6 +309,8 @@ export default function FacultyOverview({ page, facultyId }) {
         ))}
 
       </section>
+
+      {page === "Dashboard" && <WeeklyRoutine sections={sections} semester={semester} />}
 
       {/* Semester History Summary */}
       {page === "Semester History" && (

@@ -38,11 +38,11 @@ export default function StudentAttendance({ liveRecords = [] }) {
         </p>
       </section>
 
-      <section className="grid gap-5 sm:grid-cols-4">
+      <section className="grid gap-5 sm:grid-cols-2 xl:grid-cols-5">
         {[
           {
             label: "Overall Attendance",
-            value: `${overallPercentage}%`,
+            value: totalClasses ? `${overallPercentage}%` : "No records",
           },
           {
             label: "Total Classes",

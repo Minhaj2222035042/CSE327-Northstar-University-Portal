@@ -1,4 +1,3 @@
-
 import { useAuth } from "./hooks/useAuth.js";
 import { Component, useState } from "react";
 import { usePortal } from "./context/usePortal.js";
@@ -18,6 +17,7 @@ import CentralActivityHistory from "./pages/CentralActivityHistory.jsx";
 import PortalProfile from "./pages/PortalProfile.jsx";
 
 import StudentDashboard from "./pages/StudentDashboard";
+import StudentSemesterHistory from "./pages/StudentSemesterHistory.jsx";
 import { Finder } from "./pages/Rooms";
 import CourseCatalog from "./pages/CourseCatalog";
 import SharedRegistration from "./pages/SharedRegistration.jsx";
@@ -40,6 +40,7 @@ const studentMenu = [
   { icon: "AT", label: "Attendance" },
   { icon: "SM", label: "Study Materials" },
   { icon: "GS", label: "Grade Sheet" },
+  { icon: "SH", label: "Semester History" },
   { icon: "BL", label: "Billing" },
 ];
 
@@ -80,7 +81,9 @@ const adminMenu = [
 ];
 
 const menus = {
-  Student: studentMenu,
+  Student: studentMenu.filter(item =>
+    !["Course Catalog", "Registration"].includes(item.label)
+  ),
   Faculty: facultyMenu,
   Admin: adminMenu,
 };
@@ -385,9 +388,10 @@ export function PortalApp() {
         );
 
       case "Course Catalog":
-        return <CourseCatalog />;
+        return isAdmin ? <CourseCatalog /> : <StudentDashboard />;
 
       case "Registration":
+        if (!isAdmin) return <StudentDashboard />;
         return (
           <SharedRegistration
             key={selectedStudentId}
@@ -407,6 +411,9 @@ export function PortalApp() {
             )}
           />
         );
+
+      case "Semester History":
+        return <StudentSemesterHistory key={selectedStudentId} />;
 
       case "Grade Sheet":
         return (
@@ -598,10 +605,6 @@ export function PortalApp() {
               Logout
             </button>
 
-            <span className="hidden text-sm text-slate-600 sm:block">
-              {actor.name || actor.id}
-            </span>
-
             {/* User avatar */}
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-cyan-100 font-bold text-cyan-700">
 
@@ -620,7 +623,7 @@ export function PortalApp() {
         </header>
 
         {/* Page content */}
-        <main className="mx-auto max-w-7xl p-5 md:p-8">
+        <main className="mx-auto w-full max-w-[110rem] p-5 md:p-8">
 
           {/* API loading error */}
           {loadError && (
