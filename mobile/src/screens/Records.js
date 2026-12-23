@@ -7,6 +7,7 @@ import { attendancePercent, formatTuition, publishedGrades, studentAttendance, t
 
 export function Records({ navigation }) {
   return <Page>
+    <Button label="Study Materials" onPress={() => navigation.navigate('Study Materials')} />
     <Button label="Attendance" onPress={() => navigation.navigate('Attendance')} />
     <Button label="Grade sheet" onPress={() => navigation.navigate('Grades')} />
     <Button label="Tuition and payments" onPress={() => navigation.navigate('Billing')} secondary />

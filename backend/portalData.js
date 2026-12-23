@@ -1,5 +1,5 @@
 const { portalSchema } = require("./portalSchema");
-const { gradePoints, studentAcademicSummaries } = require("./academicSummary");
+const { gradePoints, semesterHistory, studentAcademicSummaries } = require("./academicSummary");
 const { scheduledMeetings } = require("./enrollmentRules");
 
 async function query(connection, sql, values = []) {
@@ -40,7 +40,7 @@ async function loadPortal(connection, user) {
         WHERE e.student_id = st.student_id AND s.faculty_id = ?${activeEnrollment})` : "";
   const sectionScope = faculty ? " WHERE s.faculty_id = ?" : student
     ? ` WHERE (s.is_active = 1 AND ${courseActive} = 1) OR EXISTS (SELECT 1 FROM enrollments e
-        WHERE e.section_id = s.section_id AND e.student_id = ?${activeEnrollment})` : "";
+        WHERE e.section_id = s.section_id AND e.student_id = ?)` : "";
   const enrollmentScope = student ? " AND e.student_id = ?" : faculty ? " AND s.faculty_id = ?" : "";
   const academicScope = student ? " AND r.student_id = ?" : faculty ? " AND s.faculty_id = ?" : "";
   const scoped = admin ? [] : [id];
@@ -55,9 +55,9 @@ async function loadPortal(connection, user) {
   if ((student && students[0]?.id !== id) || (faculty && facultyRows[0]?.id !== id)) {
     throw Object.assign(new Error("No matching university profile is linked to this account. Contact the portal administrator."), { status: 403 });
   }
-  const courses = await query(connection, `SELECT c.course_code AS id, c.course_code AS code, c.course_title AS title,
-    c.credits, ${courseActive} AS active FROM courses c${student ? ` WHERE ${courseActive} = 1` : ""} ORDER BY c.course_code`);
-  const advisorRules = schema.advisorRules
+  const courses = student ? [] : await query(connection, `SELECT c.course_code AS id, c.course_code AS code, c.course_title AS title,
+    c.credits, ${courseActive} AS active FROM courses c ORDER BY c.course_code`);
+  const advisorRules = !student && schema.advisorRules
     ? await query(connection, "SELECT course_code AS code, prerequisite_code AS prerequisite, reason FROM advisor_rules ORDER BY prerequisite_code")
     : [];
   const sections = await query(connection, `
@@ -91,10 +91,10 @@ async function loadPortal(connection, user) {
   const catalogCourses = courses.map(course => ({
     ...course, active: Boolean(course.active), credits: course.credits === null ? null : Number(course.credits),
   }));
-  const enrollmentHistory = admin ? await query(connection, `
+  const enrollmentHistory = !faculty ? await query(connection, `
     SELECT enrollment_id AS id, student_id AS studentId, section_id AS sectionId, enrolled_at AS enrolledAt,
            ${schema.enrollmentDrops ? "dropped_at" : "NULL"} AS droppedAt
-    FROM enrollments ORDER BY enrollment_id DESC`) : [];
+    FROM enrollments${student ? " WHERE student_id = ?" : ""} ORDER BY enrollment_id DESC`, scoped) : [];
   const accounts = admin ? await query(connection, `
     SELECT user_id AS id, role, is_active AS active FROM portal_users WHERE role IN ('Student', 'Faculty')`) : [];
   const accountStatus = new Map(accounts.map(account => [`${account.role}:${account.id}`, Boolean(account.active)]));
@@ -129,16 +129,21 @@ async function loadPortal(connection, user) {
       ? " JOIN sections s ON h.section_id = s.section_id WHERE s.faculty_id = ? AND h.source IN ('Faculty', 'Admin') AND h.target_type = 'Section' AND h.activity_type IN ('Attendance saved', 'Grade draft saved', 'Grades published')"
       : "") + " ORDER BY h.activity_id DESC LIMIT 500", faculty ? [id] : []);
 
+  const enrolledIds = new Set(enrollments.map(row => row.sectionId));
   return {
+    semesterHistory: student ? semesterHistory(catalogSections, enrollmentHistory, published, marks) : [],
+    roomSections: student ? catalogSections.filter(row => row.active).map(
+      ({ id, code, title, section, room, classroom, roomChangedAt, schedule, facultyName, active }) =>
+        ({ id, code, title, section, room, classroom, roomChangedAt, schedule, facultyName, active })) : undefined,
     version: 2,
     capabilities: schema,
     advisorRules,
     students: admin ? students.map(profile => ({ ...profile, accountActive: accountStatus.get(`Student:${profile.id}`) ?? null })) : students,
     faculty: admin ? facultyRows.map(profile => ({ ...profile, accountActive: accountStatus.get(`Faculty:${profile.id}`) ?? null })) : facultyRows,
     courses: catalogCourses,
-    sections: catalogSections,
+    sections: student ? catalogSections.filter(row => enrolledIds.has(row.id)) : catalogSections,
     enrollments,
-    enrollmentHistory,
+    enrollmentHistory: admin ? enrollmentHistory : [],
     attendance: records(marks, "id", "marks", "mark", row => ({ date: row.date })),
     draftGrades: records(draft, "sectionId", "grades", "grade"),
     publishedGrades: records(published, "sectionId", "grades", "grade", row => ({

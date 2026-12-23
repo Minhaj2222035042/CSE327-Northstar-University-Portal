@@ -81,7 +81,8 @@ function mutation(handler) {
   };
 }
 
-router.get("/sections", async (req, res) => {
+router.get("/sections", requireSession, async (req, res) => {
+  requireCondition(req.user.role !== "Student", "Permission denied.", 403);
   const schema = await portalSchema(db);
   const count = schema.enrollmentDrops
     ? "(SELECT COUNT(*) FROM enrollments e WHERE e.section_id = v.section_id AND e.dropped_at IS NULL)"
@@ -105,7 +106,7 @@ router.get("/portal", requireSession, async (req, res) => {
 
 router.post("/registrations", requireSession, mutation(async (connection, req) => {
   const studentId = text(req.body?.studentId ?? req.user.id, 20, "student ID");
-  authorize(req.user, "Student", studentId);
+  authorize(req.user, "Admin");
   const { sectionIds } = req.body || {};
   requireCondition(Array.isArray(sectionIds) && sectionIds.length > 0 && sectionIds.length <= 30,
     "Select between 1 and 30 sections.");
@@ -118,7 +119,7 @@ router.post("/registrations", requireSession, mutation(async (connection, req) =
 
 router.patch("/registrations/:sectionId/drop", requireSession, mutation(async (connection, req) => {
   const studentId = text(req.body?.studentId ?? req.user.id, 20, "student ID");
-  authorize(req.user, "Student", studentId);
+  authorize(req.user, "Admin");
   const schema = await portalSchema(connection);
   requireCondition(schema.enrollmentDrops, "Course drops require the official Northstar database setup. Contact the portal administrator.", 409);
   const canonicalId = await lockStudent(connection, studentId);

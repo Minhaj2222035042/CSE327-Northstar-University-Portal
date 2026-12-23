@@ -24,6 +24,7 @@ import SharedRegistration from "./pages/SharedRegistration.jsx";
 import ClassSchedule from "./pages/ClassSchedule";
 import SharedBilling from "./pages/SharedBilling.jsx";
 import StudentAttendance from "./pages/StudentAttendance";
+import StudyMaterials from "./pages/StudyMaterials";
 import StudentGradeSheet from "./pages/StudentGradeSheet";
 
 import LoginPage from "./pages/LoginPage.jsx";
@@ -37,6 +38,7 @@ const studentMenu = [
   { icon: "RF", label: "Campus Room Finder" },
   { icon: "CS", label: "Class Schedule" },
   { icon: "AT", label: "Attendance" },
+  { icon: "SM", label: "Study Materials" },
   { icon: "GS", label: "Grade Sheet" },
   { icon: "BL", label: "Billing" },
 ];
@@ -49,6 +51,7 @@ const facultyMenu = [
 
   "Campus Room Finder",
   "Student Roster",
+  "Study Materials",
   "Record Attendance",
   "Grade Entry",
   "Semester History",
@@ -63,14 +66,14 @@ const adminMenu = [
   { icon: "AD", label: "Admin Workspace" },
   { icon: "AH", label: "Activity History" },
 
-  ...studentMenu.map(item => ({
+  ...studentMenu.filter(item => item.label !== "Study Materials").map(item => ({
     ...item,
     label: `Student: ${item.label}`,
   })),
 
   { icon: "CA", label: "Student: Course Advisor" },
 
-  ...facultyMenu.map(item => ({
+  ...facultyMenu.filter(item => item.label !== "Study Materials").map(item => ({
     ...item,
     label: `Faculty: ${item.label}`,
   })),
@@ -301,6 +304,7 @@ export function PortalApp() {
     // FACULTY PORTAL
     // =====================================
 
+    if (page === "Study Materials") return <StudyMaterials faculty={isFacultyPage} />;
     if (page === "Campus Room Finder") {
       return <Finder title={page} facultyId={isFacultyPage ? selectedFacultyId : undefined} />;
     }
