@@ -56,6 +56,7 @@ app.get("/api/health", async (req, res) => {
 });
 
 app.use("/api/auth", authRoutes);
+app.use("/api/student/ai", require("./advisorRoutes"));
 app.use("/api/materials", require("./materials"));
 app.use("/api", require("./portalRoutes"));
 

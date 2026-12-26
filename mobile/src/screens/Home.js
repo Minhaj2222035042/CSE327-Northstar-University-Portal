@@ -1,3 +1,4 @@
+import AcademicAdvisor from './AcademicAdvisor';
 import { Room } from '../components/Room';
 import { Text, View } from 'react-native';
 import { useSession } from '../auth/SessionContext';
@@ -35,6 +36,7 @@ export default function Home({ navigation }) {
             attendance.reduce((sum, row) => sum + row.sessions.length, 0))} />
         </View>
       </Card>
+      <AcademicAdvisor />
       <Card>
         <Text accessibilityRole="header" style={styles.heading}>Upcoming classes</Text>
         {upcoming.length === 0 && <Text style={styles.body}>No weekly meeting times are available.</Text>}

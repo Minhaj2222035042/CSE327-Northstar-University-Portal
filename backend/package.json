@@ -9,6 +9,7 @@
     "test:coverage:integration": "c8 --all --include=*.js --include=config/*.js --exclude=checkIntegration.js --reporter=text --reporter=html --reports-dir=coverage/integration node checkIntegration.js --reset-test-db"
   },
   "dependencies": {
+    "@google/genai": "^3.12.0",
     "cfb": "^1.2.2",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",

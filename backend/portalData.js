@@ -1,5 +1,5 @@
 const { portalSchema } = require("./portalSchema");
-const { gradePoints, semesterHistory, studentAcademicSummaries } = require("./academicSummary");
+const { gradePoints, studentAcademicSummaries } = require("./academicSummary");
 const { scheduledMeetings } = require("./enrollmentRules");
 
 async function query(connection, sql, values = []) {
@@ -130,8 +130,9 @@ async function loadPortal(connection, user) {
       : "") + " ORDER BY h.activity_id DESC LIMIT 500", faculty ? [id] : []);
 
   const enrolledIds = new Set(enrollments.map(row => row.sectionId));
+  const academicSummaries = faculty ? [] : studentAcademicSummaries(students, catalogSections, enrollments, published);
   return {
-    semesterHistory: student ? semesterHistory(catalogSections, enrollmentHistory, published, marks) : [],
+    semesterHistory: student ? academicSummaries[0]?.semesters ?? [] : [],
     roomSections: student ? catalogSections.filter(row => row.active).map(
       ({ id, code, title, section, room, classroom, roomChangedAt, schedule, facultyName, active }) =>
         ({ id, code, title, section, room, classroom, roomChangedAt, schedule, facultyName, active })) : undefined,
@@ -150,7 +151,7 @@ async function loadPortal(connection, user) {
       semester: row.semester, publishedAt: row.publishedAt,
     })),
     gradePoints,
-    academicSummaries: faculty ? [] : studentAcademicSummaries(students, catalogSections, enrollments, published),
+    academicSummaries,
     studentPayments: studentPayments.map(payment => ({ ...payment, amount: Number(payment.amount) })),
     studentInvoices: studentInvoices.map(invoice => ({ ...invoice, amount: Number(invoice.amount) })),
     facultyPayments: facultyPayments.map(payment => ({
