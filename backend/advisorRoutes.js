@@ -1,3 +1,4 @@
+const { audit } = require("./activity");
 const router = require("express").Router();
 const { requireSession } = require("./authRoutes");
 const db = require("./config/db");
@@ -29,6 +30,7 @@ router.get("/analysis", async (req, res) => {
 
 router.post("/target-cgpa", async (req, res) => {
   const result = target(await records(db, req.user.id), req.body?.target, req.body?.credits);
+  await audit(db,req.user,{action:"AI Academic Advisor used",type:"Advisor"});
   res.json({ success: true, ...result });
 });
 
@@ -40,6 +42,7 @@ router.post(["/suggestions", "/study-plan", "/chat"], async (req, res) => {
   const topic = chat ? classify(message) : req.path.startsWith("/study-plan") ? "plan" : "suggestions";
   const local = advice(await records(db, req.user.id), topic);
   const ai = await gemini.strategy(topic);
+  await audit(db,req.user,{action:topic === "plan" && !chat ? "Study plan generated" : "AI Academic Advisor used",type:"Advisor"});
   res.json({ success: true, local, ai, source: ai ? "hybrid" : "rule-based" });
 });
 

@@ -111,9 +111,10 @@ async function download(type, canvas, rows, title) {
   if (type === "csv") setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-function Summary({ kind, semester }) {
+export function Summary({ kind, semester, records }) {
   const bars = kind === "attendance";
-  const [rows, setRows] = useState(null);
+  const [fetched, setRows] = useState(null);
+  const rows = records ?? fetched;
   const [error, setError] = useState("");
   const [full, setFull] = useState(false);
   const canvas = useRef(null), panel = useRef(null);
@@ -135,9 +136,9 @@ function Summary({ kind, semester }) {
         if (!controller.signal.aborted) { setRows(null); setError(e.message); }
       } finally { busy = false; }
     }
-    refresh();
-    const timer = setInterval(refresh, 30000);
-    document.addEventListener("visibilitychange", refresh);
+    if (!records) refresh();
+    const timer = records ? null : setInterval(refresh, 30000);
+    if (!records) document.addEventListener("visibilitychange", refresh);
     const resize = () => setFull(document.fullscreenElement === panel.current);
     document.addEventListener("fullscreenchange", resize);
     return () => {
@@ -146,7 +147,7 @@ function Summary({ kind, semester }) {
       document.removeEventListener("visibilitychange", refresh);
       document.removeEventListener("fullscreenchange", resize);
     };
-  }, [kind, bars, semester]);
+  }, [kind, bars, semester, records]);
   useEffect(() => {
     if (!rows?.length) return;
     const chart = draw(canvas.current, rows, bars, title);

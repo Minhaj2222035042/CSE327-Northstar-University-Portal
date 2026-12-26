@@ -1,4 +1,4 @@
-const { portalSchema } = require("./portalSchema");
+const { portalSchema, currentTerm } = require("./portalSchema");
 const { gradePoints, studentAcademicSummaries } = require("./academicSummary");
 const { scheduledMeetings } = require("./enrollmentRules");
 
@@ -15,15 +15,6 @@ function records(rows, key, column, value, defaults = () => ({})) {
     if (row.studentId !== null) groups.get(id)[column][row.studentId] = row[value];
   }
   return [...groups.values()];
-}
-
-function details(value) {
-  try {
-    const parsed = JSON.parse(value);
-    return parsed && typeof parsed === "object" ? parsed : { note: value };
-  } catch {
-    return { note: value };
-  }
 }
 
 async function loadPortal(connection, user) {
@@ -105,7 +96,7 @@ async function loadPortal(connection, user) {
     LEFT JOIN attendance_marks r USING (attendance_id)
     WHERE 1 = 1` + academicScope + " ORDER BY a.session_date", scoped);
   const draft = student ? [] : await query(connection, `
-    SELECT r.section_id AS sectionId, r.student_id AS studentId, r.grade
+    SELECT r.section_id AS sectionId, r.student_id AS studentId, r.grade, ${schema.assessments ? "r.assessment" : "NULL"} AS assessment
     FROM draft_grades r JOIN sections s USING (section_id) WHERE 1 = 1` + academicScope, scoped);
   const studentPayments = faculty ? [] : await query(connection, `
     SELECT p.payment_id AS id, p.student_id AS studentId, st.full_name AS student, p.amount,
@@ -122,17 +113,20 @@ async function loadPortal(connection, user) {
            basic_amount AS basic, allowance, deduction, payment_date AS date, payment_method AS method,
            transaction_reference AS reference, payment_status AS status
     FROM faculty_payments` + (faculty ? " WHERE faculty_id = ?" : "") + " ORDER BY payment_month DESC", faculty ? [id] : []);
-  const history = student ? [] : await query(connection, `
+  const history = !admin ? [] : await query(connection, `
     SELECT h.activity_id AS id, h.source AS actorRole, h.actor_id AS actorId, h.actor_name AS actorName,
            h.section_id AS section, h.activity_type AS action, h.target_type AS targetType,
            h.target_id AS targetId, h.activity_timestamp AS timestamp, h.change_details AS details
-    FROM activity_history h` + (faculty
-      ? " JOIN sections s ON h.section_id = s.section_id WHERE s.faculty_id = ? AND h.source IN ('Faculty', 'Admin') AND h.target_type = 'Section' AND h.activity_type IN ('Attendance saved', 'Grade draft saved', 'Grades published')"
-      : "") + " ORDER BY h.activity_id DESC LIMIT 500", faculty ? [id] : []);
+    FROM activity_history h ORDER BY h.activity_id DESC LIMIT 500`);
 
   const enrolledIds = new Set(enrollments.map(row => row.sectionId));
   const academicSummaries = faculty ? [] : studentAcademicSummaries(students, catalogSections, enrollments, published);
   return {
+    currentTerm: await currentTerm(connection, schema),
+    assessmentPolicy: student ? undefined : require("./assessment").policy,
+    assessments: student ? undefined : records(draft.filter(row => row.assessment).map(row => ({
+      ...row, assessment: typeof row.assessment === "string" ? JSON.parse(row.assessment) : row.assessment,
+    })), "sectionId", "results", "assessment"),
     semesterHistory: student ? academicSummaries[0]?.semesters ?? [] : [],
     roomSections: student ? catalogSections.filter(row => row.active).map(
       ({ id, code, title, section, room, classroom, roomChangedAt, schedule, facultyName, active }) =>
@@ -158,11 +152,7 @@ async function loadPortal(connection, user) {
     facultyPayments: facultyPayments.map(payment => ({
       ...payment, basic: Number(payment.basic), allowance: Number(payment.allowance), deduction: Number(payment.deduction),
     })),
-    activityHistory: history.map(({ details: value, ...entry }) => {
-      const change = details(value);
-      return { ...entry, previousValue: change.previousValue, newValue: change.newValue, note: change.note,
-        timestamp: entry.timestamp.replace(" ", "T") + "Z" };
-    }),
+    activityHistory: history.map(require("./activity").format),
   };
 }
 

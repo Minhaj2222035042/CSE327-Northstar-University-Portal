@@ -4,8 +4,9 @@ const router = require("express").Router();
 const db = require("./config/db");
 const { requireSession } = require("./authRoutes");
 const { loadPortal, query } = require("./portalData");
-const { portalSchema } = require("./portalSchema");
+const { portalSchema, currentTerm } = require("./portalSchema");
 const { conflictingSection, missingPrerequisites } = require("./enrollmentRules");
+const { score } = require("./assessment");
 const { gradePoints } = require("./academicSummary");
 
 const allowedGrades = new Set(Object.keys(gradePoints));
@@ -47,13 +48,7 @@ async function transaction(work, readOnly = false) {
   }
 }
 
-async function audit(connection, user, { action, type, id, sectionId = null, previousValue, newValue, note = "" }) {
-  await query(connection, `
-    INSERT INTO activity_history (source, actor_id, actor_name, section_id, activity_type,
-      change_details, activity_timestamp, target_type, target_id)
-    VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?)`,
-    [user.role, user.id, user.name, sectionId, action, JSON.stringify({ previousValue, newValue, note }), type, id]);
-}
+const { audit } = require("./activity");
 
 async function sectionForUpdate(connection, id) {
   const [section] = await query(connection, "SELECT * FROM sections WHERE section_id = ? FOR UPDATE", [id]);
@@ -76,8 +71,30 @@ async function activeRoster(connection, id, enrollmentDrops) {
 
 function mutation(handler) {
   return async (req, res) => {
-    const result = await transaction(connection => handler(connection, req));
-    res.json({ success: true, ...result });
+    try {
+      const result = await transaction(connection => handler(connection, req));
+      res.json({ success: true, ...result });
+    } catch (error) {
+      const actions = {
+        "/sections/:sectionId/attendance":"Attendance submission",
+        "/sections/:sectionId/grades":req.body?.publish === true ? "Grade publication" : "Grade draft",
+        "/students/me/payments":"Student payment submission",
+        "/profiles/me":"Profile update",
+        "/admin/student-payments/:paymentId":"Payment review",
+        "/admin/directory/:directory/:id":"Directory change",
+        "/admin/directory/:directory/:id/account":"Account status change",
+        "/admin/sections":"Section change",
+        "/admin/sections/:sectionId":"Section assignment or status change",
+        "/registrations":"Enrollment",
+        "/registrations/:sectionId/drop":"Course drop",
+      };
+      const action=actions[req.route.path];
+      if (action && error.status >= 400 && error.status < 500) {
+        await audit(db,req.user,{action,type:"Request",status:"Failed"})
+          .catch(()=>console.error("Failed request audit unavailable"));
+      }
+      throw error;
+    }
   };
 }
 
@@ -206,10 +223,13 @@ async function facultyRoster(connection, req) {
   const id = section.section_id;
   const state = await academicState(connection, id);
   requireCondition(!state.published, "Academic records are locked after grade publication.", 409);
-  const { enrollmentDrops } = await portalSchema(connection);
-  const roster = await activeRoster(connection, id, enrollmentDrops);
+  const schema = await portalSchema(connection);
+  const term = await currentTerm(connection, schema);
+  requireCondition(!schema.terms || (term && (!section.semester || section.semester === term.semester)),
+    "Only current semester sections can be edited.", 403);
+  const roster = await activeRoster(connection, id, schema.enrollmentDrops);
   requireCondition(roster.length, "No enrolled students.", 409);
-  return { section, id, facultyId, students: roster.map(row => row.student_id) };
+  return { section, id, facultyId, term, schema, students: roster.map(row => row.student_id) };
 }
 
 function submission(value, students, options, complete) {
@@ -246,12 +266,13 @@ router.put("/sections/:sectionId/plan", requireSession, mutation(async (connecti
 }));
 
 router.put("/sections/:sectionId/attendance", requireSession, mutation(async (connection, req) => {
-  const { id, facultyId, students } = await facultyRoster(connection, req);
+  const { id, facultyId, students, term } = await facultyRoster(connection, req);
   const date = text(req.body.date, 10, "session date");
   const parsed = new Date(`${date}T00:00:00Z`);
   const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Dhaka" }).format(new Date());
   requireCondition(/^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(+parsed) &&
     parsed.toISOString().slice(0, 10) === date && date <= today, "Choose a valid session date.");
+  requireCondition(!term || (date >= term.startDate && date <= term.endDate), "Choose a date within the current semester.");
   const entries = submission(req.body.marks, students, allowedMarks, true);
   await query(connection, `
     INSERT INTO attendance_sessions (section_id, session_date) VALUES (?, ?)
@@ -259,42 +280,64 @@ router.put("/sections/:sectionId/attendance", requireSession, mutation(async (co
   const [{ attendance_id: session }] = await query(connection,
     "SELECT attendance_id FROM attendance_sessions WHERE section_id = ? AND session_date = ?", [id, date]);
   const before = await query(connection, "SELECT student_id, attendance_status FROM attendance_marks WHERE attendance_id = ?", [session]);
+  const previous = new Map(before.map(row => [row.student_id,row.attendance_status]));
+  if (entries.every(([student,mark])=>previous.get(student)===mark)) return;
   for (const [student, mark] of entries) {
     await query(connection, `INSERT INTO attendance_marks (attendance_id, student_id, attendance_status) VALUES (?, ?, ?)
       ON DUPLICATE KEY UPDATE attendance_status = VALUES(attendance_status)`, [session, student, mark]);
   }
   await audit(connection, req.user, {
-    action: "Attendance saved", type: "Section", id, sectionId: id,
+    action: before.length ? "Attendance updated" : "Attendance submitted", type: "Section", id, sectionId: id,
     previousValue: Object.fromEntries(before.map(row => [row.student_id, row.attendance_status])),
-    newValue: req.body.marks, note: `Faculty context: ${facultyId}. Date: ${date}`,
+    newValue: req.body.marks, semester: term?.semester, note: `Faculty context: ${facultyId}. Date: ${date}`,
   });
 }));
 
 router.put("/sections/:sectionId/grades", requireSession, mutation(async (connection, req) => {
-  const { section, id, facultyId, students } = await facultyRoster(connection, req);
-  const { grades, publish } = req.body;
+  const { section, id, facultyId, students, term, schema } = await facultyRoster(connection, req);
+  const { publish, marks, weights } = req.body;
   requireCondition(typeof publish === "boolean", "Specify whether grades should be published.");
+  const before = await query(connection, `SELECT student_id, grade${schema.assessments ? ", assessment" : ""}
+    FROM draft_grades WHERE section_id = ?`, [id]);
+  let grades = req.body.grades;
+  let results;
+  if (marks !== undefined) {
+    requireCondition(schema.assessments, "Apply the faculty assessment database update first.", 409);
+    requireCondition(marks && typeof marks === "object" && !Array.isArray(marks) &&
+      Object.keys(marks).length === students.length && students.every(student => Object.hasOwn(marks, student)),
+      "Roster changed. Reload the section before saving.");
+    results = Object.fromEntries(students.map(student =>
+      [student, score(weights, marks[student], publish)]));
+    grades = Object.fromEntries(students.map(student => [student, results[student].grade || ""]));
+  } else {
+    requireCondition(req.user.role === "Admin" && !before.some(row => row.assessment),
+      "Submit assessment marks for this section.");
+  }
   const entries = submission(grades, students, publish ? allowedGrades : new Set([...allowedGrades, ""]), publish);
-  const before = await query(connection, "SELECT student_id, grade FROM draft_grades WHERE section_id = ?", [id]);
-  const previous = Object.fromEntries(before.map(row => [row.student_id, row.grade]));
-  const values = new Map(entries);
-  for (const [student, grade] of values) {
-    await query(connection, `INSERT INTO draft_grades (section_id, student_id, grade) VALUES (?, ?, ?)
-      ON DUPLICATE KEY UPDATE grade = VALUES(grade)`, [id, student, grade || null]);
+  for (const [student, grade] of entries) {
+    if (results) {
+      await query(connection, `INSERT INTO draft_grades (section_id, student_id, grade, assessment) VALUES (?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE grade = VALUES(grade), assessment = VALUES(assessment)`,
+        [id, student, grade || null, JSON.stringify(results[student])]);
+    } else {
+      await query(connection, `INSERT INTO draft_grades (section_id, student_id, grade) VALUES (?, ?, ?)
+        ON DUPLICATE KEY UPDATE grade = VALUES(grade)`, [id, student, grade || null]);
+    }
     if (publish) {
       await query(connection, `INSERT INTO published_grades (section_id, student_id, grade, semester, published_at)
-        VALUES (?, ?, ?, ?, UTC_TIMESTAMP())`, [id, student, grade, section.semester ?? null]);
+        VALUES (?, ?, ?, ?, UTC_TIMESTAMP())`, [id, student, grade, section.semester ?? term?.semester ?? null]);
     }
   }
   await audit(connection, req.user, {
     action: publish ? "Grades published" : "Grade draft saved", type: "Section", id, sectionId: id,
-    previousValue: previous, newValue: grades, note: `Faculty context: ${facultyId}`,
+    previousValue: Object.fromEntries(before.map(r => [r.student_id,r.grade])), semester: term?.semester, newValue: results || grades, note: `Faculty context: ${facultyId}`,
   });
 }));
 
-router.put("/admin/classrooms", requireSession, (req, res) => {
+router.put("/admin/classrooms", requireSession, async (req, res) => {
   authorize(req.user, "Admin");
   rooms.save(text(req.body?.room, 50, "room"), req.body);
+  await audit(db,req.user,{action:"Classroom directions updated",type:"Room",id:req.body.room});
   res.json({ success: true });
 });
 
@@ -328,11 +371,13 @@ router.post("/admin/sections", requireSession, mutation(async (connection, req) 
         "Cannot change course identity with existing enrollments or academic records.", 409);
     }
   }
+  const [existingCourse] = await query(connection,"SELECT course_code FROM courses WHERE course_code=? FOR UPDATE",[code]);
   await query(connection, `
     INSERT INTO courses (course_code, course_title) VALUES (?, ?)
     ON DUPLICATE KEY UPDATE course_code = VALUES(course_code)`, [code, title]);
   const [course] = await query(connection, "SELECT course_title FROM courses WHERE course_code = ?", [code]);
   requireCondition(course.course_title === title, "Use the existing catalog title for this course code.", 409);
+  if (!existingCourse) await audit(connection,req.user,{action:"Course created",type:"Course",id:code,newValue:{title}});
   const id = old?.section_id || randomUUID();
   const values = [code, number, capacity, body.schedule === undefined && old ? old.schedule_text : schedule,
     body.room === undefined && old ? old.room : room];
@@ -461,6 +506,14 @@ router.put("/admin/directory/:directory/:id", requireSession, mutation(async (co
   } else {
     await query(connection, `INSERT INTO ${table} (${key}, full_name, email, phone, department${columns})
       VALUES (?, ?, ?, ?, ?${insertValue})`, [id, ...values]);
+  }
+  if (body.initialPassword) {
+    requireCondition(typeof body.initialPassword === "string" && body.initialPassword.length >= 10 && body.initialPassword.length <= 256,
+      "Use 10 to 256 characters for the initial password.");
+    const { salt, digest } = await require("./authRoutes").passwordRecord(body.initialPassword);
+    await query(connection, "INSERT INTO portal_users(user_id,full_name,role,password_salt,password_hash) VALUES (?,?,?,?,?)",
+      [id,name,type,salt,digest]);
+    await audit(connection,req.user,{action:type+" account created",type,id});
   }
   await query(connection, "UPDATE portal_users SET full_name = ? WHERE user_id = ? AND role = ?", [name, id, type]);
   await audit(connection, req.user, { action: old ? `${type} updated` : `${type} created`, type, id,
@@ -599,6 +652,38 @@ router.patch("/admin/faculty-payments/:paymentId", requireSession, mutation(asyn
   requireCondition(updated.affectedRows === 1, "Only pending faculty payments can be marked paid.", 409);
   await audit(connection, req.user, { action: "Faculty payment marked paid", type: "Faculty Payment", id,
     previousValue: "Pending", newValue: "Paid" });
+}));
+
+const views = new Map([
+  ["Attendance","Attendance viewed"],["Grade Sheet","Published results viewed"],
+  ["Semester History","Semester history viewed"],["Class Schedule","Class routine viewed"],
+]);
+router.post("/student/views",requireSession,async (req,res) => {
+  requireCondition(req.user.role === "Student","Student access required.",403);
+  const action = views.get(req.body?.page);
+  requireCondition(action,"Invalid academic page.");
+  await audit(db,req.user,{action,type:"Student"});
+  res.json({success:true});
+});
+
+router.use("/admin",require("./adminReads"));
+
+router.post("/admin/semesters",requireSession,mutation(async (conn,req) => {
+  authorize(req.user,"Admin");
+  const {semester,code,start,end} = req.body || {};
+  const name = text(semester,40,"semester");
+  const valid = d => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) &&
+    Number.isFinite(Date.parse(d)) && new Date(d).toISOString().startsWith(d);
+  requireCondition(typeof code === "string" && /^[A-Za-z0-9]{3}$/.test(code) && valid(start) && valid(end) && start<end,
+    "Use a three-character code and valid start and end dates.");
+  const [last] = await query(conn,"SELECT * FROM academic_terms ORDER BY term_order DESC LIMIT 1 FOR UPDATE");
+  requireCondition(!last || start>last.end_date,"The semester must start after the last recorded semester.",409);
+  await query(conn,"UPDATE academic_terms SET term_status='Completed' WHERE term_status='Current'");
+  await query(conn,`INSERT INTO academic_terms(term_order,term_code,semester,start_date,end_date,term_status)
+    VALUES (?,?,?,?,?,'Current')`,[Number(last?.term_order || 0)+1,code,name,start,end]);
+  await audit(conn,req.user,{action:"Semester created",type:"Semester",id:name,semester:name});
+  await audit(conn,req.user,{action:"Semester activated",type:"Semester",id:name,semester:name,
+    previousValue:last?.semester,newValue:name});
 }));
 
 module.exports = router;

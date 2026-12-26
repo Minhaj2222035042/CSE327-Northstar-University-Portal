@@ -10,6 +10,11 @@ test("advisor requires a student session, scopes SQL and serves every route with
   t.mock.method(db, "query", async () => [[]]);
   t.mock.method(db, "execute", async (sql, values) => {
     if (sql.includes("portal_sessions")) return [[{ id: "fictional", role }]];
+    if (sql.includes("INSERT INTO activity_history")) {
+      assert.equal(values[0],"Student");
+      assert.doesNotMatch(JSON.stringify(values),/Private exam question/);
+      return [{}];
+    }
     assert.deepEqual(values, ["fictional"]);
     return [[{ code: "QA", grade: "B", credits: 3, sessions: 1, attended: 1 }]];
   });

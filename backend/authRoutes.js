@@ -1,3 +1,4 @@
+const { audit } = require("./activity");
 const crypto = require("node:crypto");
 const { promisify } = require("node:util");
 const router = require("express").Router();
@@ -105,6 +106,7 @@ async function login(req, res, mobile) {
       [hash(token, mobile), user.id]
     );
     if (previous) await connection.execute("DELETE FROM portal_sessions WHERE token_hash = ?", [hash(previous)]);
+    await audit(connection,user,{action:"Successful login"});
     await connection.commit();
   } catch (error) {
     await connection.rollback();
@@ -128,9 +130,48 @@ router.get("/me", requireSession, (req, res) => res.json({ success: true, user: 
 router.post("/logout", async (req, res) => {
   const token = sessionToken(req);
   res.clearCookie(cookieName, cookieOptions);
-  if (token) await db.execute("DELETE FROM portal_sessions WHERE token_hash = ?", [hash(token, req.headers.authorization !== undefined)]);
+  if (token) {
+    const key = hash(token,req.headers.authorization !== undefined);
+    const [[user]] = await db.execute(`SELECT u.user_id id,u.full_name name,u.role FROM portal_sessions s
+      JOIN portal_users u USING(user_id) WHERE token_hash=? AND expires_at>UTC_TIMESTAMP()`,[key]);
+    const [removed] = await db.execute("DELETE FROM portal_sessions WHERE token_hash = ?", [key]);
+    if (user && removed.affectedRows) await audit(db,user,{action:"Logout"});
+  }
   res.json({ success: true });
 });
 
 module.exports = router;
 module.exports.requireSession = requireSession;
+
+async function passwordRecord(password) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  return {salt,digest:(await scrypt(password,salt,64)).toString("hex")};
+}
+module.exports.passwordRecord = passwordRecord;
+
+router.put("/password", requireSession, async (req,res) => {
+  const { current, replacement } = req.body || {};
+  if (typeof current !== "string" || current.length > 256 || typeof replacement !== "string" ||
+      replacement.length < 10 || replacement.length > 256 || current === replacement)
+    return res.status(400).json({success:false,message:"Choose a different password of 10 to 256 characters."});
+  const [[record]] = await db.execute("SELECT password_salt,password_hash FROM portal_users WHERE user_id=?",[req.user.id]);
+  const actual = await scrypt(current,record.password_salt,64);
+  if (!crypto.timingSafeEqual(actual,Buffer.from(record.password_hash,"hex"))) {
+    await audit(db,req.user,{action:"Password change",status:"Failed"});
+    return res.status(400).json({success:false,message:"Current password is incorrect."});
+  }
+  const {salt,digest} = await passwordRecord(replacement);
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [updated] = await conn.execute("UPDATE portal_users SET password_salt=?,password_hash=? WHERE user_id=? AND password_hash=?",
+      [salt,digest,req.user.id,record.password_hash]);
+    if (!updated.affectedRows) throw Object.assign(new Error("Please sign in again."),{status:409});
+    await conn.execute("DELETE FROM portal_sessions WHERE user_id=? AND token_hash<>?",
+      [req.user.id,hash(sessionToken(req),req.headers.authorization !== undefined)]);
+    await audit(conn,req.user,{action:"Password changed"});
+    await conn.commit();
+    res.json({success:true});
+  } catch(error) { await conn.rollback(); throw error; }
+  finally { conn.release(); }
+});

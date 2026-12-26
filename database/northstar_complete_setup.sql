@@ -32239,3 +32239,6 @@ UNION ALL SELECT 'attendance_sessions',COUNT(*) FROM attendance_sessions
 UNION ALL SELECT 'attendance_marks',COUNT(*) FROM attendance_marks
 UNION ALL SELECT 'faculty_activity_history',COUNT(*) FROM activity_history WHERE history_seed_key IS NOT NULL
 UNION ALL SELECT 'student_term_history',COUNT(*) FROM v_student_term_history;
+
+-- Faculty assessments (safe to apply independently)
+ALTER TABLE draft_grades ADD COLUMN IF NOT EXISTS assessment JSON NULL;

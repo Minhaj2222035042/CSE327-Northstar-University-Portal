@@ -1,3 +1,4 @@
+import { AdminDashboard, SemesterManager, PublishedResults } from "./AdminOverview";
 import { RoomEditor } from "./Rooms";
 import { useState } from "react";
 
@@ -24,6 +25,8 @@ const tabs = [
   "Courses",
   "Enrollments",
   "Faculty Payments",
+  "Semesters",
+  "Published Results",
 ];
 
 const card =
@@ -38,7 +41,7 @@ const button =
 const money = (value) =>
   `BDT ${value.toLocaleString("en-BD")}`;
 
-export default function AdminPortal() {
+export default function AdminPortal({history}) {
   const [tab, setTab] = useState("Dashboard");
 
   const { data: shared, commitChange } = usePortal();
@@ -46,8 +49,6 @@ export default function AdminPortal() {
     sections: shared.sections.map(s => ({ ...s, active: s.active !== false,
       teacher: shared.faculty.find(f => f.id === s.facultyId)?.name || "" })),
     payments: shared.studentPayments,
-    history: shared.activityHistory.map(h => ({ ...h, action: h.action || h.kind,
-      author: h.actorName || h.author, at: h.timestamp || h.at })),
   };
 
   const [form, setForm] = useState(blank);
@@ -125,14 +126,6 @@ export default function AdminPortal() {
         .includes(search)
   );
 
-  const pendingPayments = data.payments.filter(
-    (p) => p.status === "Pending"
-  );
-
-  const verifiedAmount = data.payments
-    .filter((p) => p.status === "Verified")
-    .reduce((sum, p) => sum + p.amount, 0);
-
   return (
     <div className="space-y-6">
       <section className="rounded-2xl bg-gradient-to-r from-slate-950 to-cyan-900 p-7 text-white">
@@ -191,67 +184,15 @@ export default function AdminPortal() {
         </p>
       )}
 
-      {tab === "Dashboard" && (
-        <>
-          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {[
-              ["Total students", shared.students.length],
-              ["Total faculty", shared.faculty.length],
-              ["Total courses", shared.courses.length],
-              ["Total sections", shared.sections.length],
-              ["Active enrollments", shared.enrollments.length],
-              [
-                "Active sections",
-                data.sections.filter((s) => s.active).length,
-              ],
-              [
-                "Unassigned active sections",
-                data.sections.filter(
-                  (s) => s.active && !s.teacher
-                ).length,
-              ],
-              ["Pending payments", pendingPayments.length],
-              ["Verified amount", money(verifiedAmount)],
-            ].map(([label, value]) => (
-              <div className={card} key={label}>
-                <p className="text-sm text-slate-500">
-                  {label}
-                </p>
-                <p className="mt-2 text-2xl font-bold">
-                  {value}
-                </p>
-              </div>
-            ))}
-          </section>
-
-          <section className={card}>
-            <h3 className="text-lg font-bold">
-              Recent system activity
-            </h3>
-
-            {!data.history.length && (
-              <p className="mt-4 text-slate-500">
-                No changes recorded yet.
-              </p>
-            )}
-
-            {data.history.slice(0, 10).map((entry) => (
-              <article
-                key={entry.id}
-                className="mt-4 border-t pt-3 text-sm"
-              >
-                <p>{entry.action}</p>
-                <p className="mt-1 text-xs text-slate-500">
-                  {entry.author} ·{" "}
-                  {new Date(entry.at).toLocaleString()}
-                </p>
-              </article>
-            ))}
-          </section>
-        </>
-      )}
-
-      {tabs.indexOf(tab) >= 4 && <AdminRecords key={tab} tab={tab} apply={apply} pending={pending} />}
+      {tab === "Dashboard" && <AdminDashboard history={history} go={name=>{
+        setTab(name);
+        setQuery("");
+        setStatus(name==="Payment Verification"?"Pending":"All");
+      }}/>}
+      {tab === "Semesters" && <SemesterManager apply={apply} pending={pending}/>}
+      {tab === "Published Results" && <PublishedResults/>}
+      {["Students","Faculty","Courses","Enrollments","Faculty Payments"].includes(tab) &&
+        <AdminRecords key={tab} tab={tab} apply={apply} pending={pending} go={setTab}/>}
 
       {tab === "Sections" && (
         <form className={card} onSubmit={saveSection}>

@@ -13,10 +13,12 @@ export default function AcademicAdvisor() {
   const [error, setError] = useState("");
   useEffect(() => {
     const controller = new AbortController();
-    request(base + "analysis", { signal: controller.signal }).then(setStats).catch(() => {
+    const update = () => request(base + "analysis", { signal: controller.signal }).then(setStats).catch(() => {
       if (!controller.signal.aborted) setStats({});
     });
-    return () => controller.abort();
+    update();
+    const timer = setInterval(update, 30000);
+    return () => { clearInterval(timer); controller.abort(); };
   }, []);
 
   async function send(path, body = {}) {

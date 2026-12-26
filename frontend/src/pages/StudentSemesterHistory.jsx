@@ -5,11 +5,12 @@ import { getEnrolledSections, getStudentGrades } from "../services/portalSelecto
 import { compareSemesters, formatGpa, getAcademicProgress, semesterName, semesterOrder } from "../services/academicProgress.js";
 import { GpaChart } from "./AcademicDashboardWidgets.jsx";
 
-const CURRENT_SEMESTER = semesterName(import.meta.env.VITE_CURRENT_SEMESTER || "Fall 2026");
+
 const panel = "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
 
 export default function StudentSemesterHistory() {
   const { data, role, actor, selectedStudentId } = usePortal();
+  const CURRENT_SEMESTER = semesterName(data.currentTerm?.semester || import.meta.env.VITE_CURRENT_SEMESTER || "Fall 2026");
   const studentId = role === "Admin" ? selectedStudentId : actor.id;
   const courses = getEnrolledSections(data, studentId);
   const grades = getStudentGrades(data, studentId);

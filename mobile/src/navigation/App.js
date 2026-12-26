@@ -1,3 +1,4 @@
+import {useRef} from 'react';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -37,8 +38,19 @@ function Tabs() {
 }
 
 export function Routes() {
-  const { session } = useSession();
-  return <NavigationContainer theme={theme}>
+  const { session, api } = useSession();
+  function logView(state) {
+    if (!session || !state) return;
+    let route = state.routes[state.index];
+    while (route?.state) route = route.state.routes[route.state.index];
+    const page = {Attendance:"Attendance", Grades:"Grade Sheet", Schedule:"Class Schedule"}[route?.name];
+    if (page && route.key !== last.current) {
+      void api("/student/views",{method:"POST",body:{page}}).catch(()=>{});
+    }
+    last.current=route?.key;
+  }
+  const last=useRef(null);
+  return <NavigationContainer theme={theme} onStateChange={logView}>
     <Stack.Navigator screenOptions={{ headerTintColor: colors.navy }}>
       {session ? <>
         <Stack.Screen name="Student" component={Tabs} options={{ headerShown: false }} />

@@ -39,12 +39,12 @@ async function summary(db, id, kind, semester) {
   const { enrollmentDrops } = await portalSchema(db);
   const enrolled = `FROM enrollments e JOIN sections s ON s.section_id=e.section_id
     JOIN courses c ON c.course_code=s.course_code
-    JOIN academic_terms t ON (CONVERT(s.semester USING utf8mb4) COLLATE utf8mb4_unicode_ci=t.semester
+    ${kind === "result" ? "LEFT JOIN published_grades p ON p.section_id=e.section_id AND p.student_id=e.student_id" : ""}
+    JOIN academic_terms t ON (CONVERT(${kind === "result" ? "COALESCE(s.semester,p.semester)" : "s.semester"} USING utf8mb4) COLLATE utf8mb4_unicode_ci=t.semester
       ${kind === "attendance" ? "OR s.semester IS NULL" : ""})
     AND e.student_id=? ${enrollmentDrops ? "AND e.dropped_at IS NULL" : ""}`;
   if (kind === "result") {
     const [rows] = await db.execute(`SELECT t.semester,c.credits,p.grade ${enrolled}
-      LEFT JOIN published_grades p ON p.section_id=e.section_id AND p.student_id=e.student_id
       WHERE t.term_status='Completed' ORDER BY t.term_order`, [id]);
     return results(rows);
   }

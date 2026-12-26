@@ -200,13 +200,17 @@ async function main(connection, context) {
     const [[restored]] = await connection.execute("SELECT enrollment_id, dropped_at FROM enrollments WHERE section_id = ? AND student_id = ?", [section.id, studentId]);
     assert.equal(restored.enrollment_id, original.enrollment_id);
     assert.equal(restored.dropped_at, null);
-    const date = "2025-01-01";
+    const term = (await snapshot(faculty)).currentTerm;
+    await connection.execute("UPDATE sections SET semester=? WHERE section_id=?", [term.semester, section.id]);
+    const date = term.startDate;
+    const assessment = { weights: [15,10,5,30,40], marks: { [studentId]: [15,10,5,30,33] } };
     await api(`${sectionPath}/attendance`, { cookie: faculty, method: "PUT", body: { date, marks: { [studentId]: "Present" } } });
     await api(`${sectionPath}/attendance`, { cookie: faculty, method: "PUT", body: { date, marks: { [studentId]: "Late" } } });
     assert.deepEqual((await snapshot(student)).attendance.map(item => item.marks[studentId]), ["Late"]);
     assert.deepEqual((await mobileSnapshot()).attendance.map(item => item.marks[studentId]), ["Late"]);
-    const change = (await snapshot(faculty)).activityHistory.find(item =>
-      item.action === "Attendance saved" && item.newValue?.[studentId] === "Late");
+    assert.deepEqual((await snapshot(faculty)).activityHistory, []);
+    const change = (await snapshot(admin)).activityHistory.find(item =>
+      item.action === "Attendance updated" && item.newValue?.[studentId] === "Late");
     assert.equal(change.actorId, facultyId);
     assert.equal(change.previousValue[studentId], "Present");
     assert.ok(Number.isFinite(Date.parse(change.timestamp)));
@@ -219,14 +223,14 @@ async function main(connection, context) {
     await api(`${sectionPath}/attendance`, { cookie: faculty, method: "PUT",
       body: { date: "2025-02-30", marks: { [studentId]: "Present" } }, status: 400 });
     await api(dropPath, { cookie: student, method: "PATCH", body: {}, status: 409 });
-    await api(`${sectionPath}/grades`, { cookie: faculty, method: "PUT", body: { grades: { [studentId]: "A" }, publish: false } });
-    await api(`${sectionPath}/grades`, { cookie: faculty, method: "PUT", body: { grades: { [studentId]: "Invalid grade" }, publish: false }, status: 400 });
+    await api(`${sectionPath}/grades`, { cookie: faculty, method: "PUT", body: { ...assessment, publish: false } });
+    await api(`${sectionPath}/grades`, { cookie: faculty, method: "PUT", body: { ...assessment, marks: { [studentId]: [16,10,5,30,33] }, publish: false }, status: 400 });
     assert.equal((await connection.execute("SELECT grade FROM draft_grades WHERE section_id = ? AND student_id = ?", [section.id, studentId]))[0][0].grade, "A");
     assert.equal((await snapshot(student)).draftGrades.length, 0);
     assert.equal((await mobileSnapshot()).draftGrades.length, 0);
     assert.equal((await snapshot(student)).publishedGrades.length, 0);
     assert.deepEqual((await snapshot(student)).academicSummaries.map(item => [item.studentId, item.cgpa]), [[studentId, null]]);
-    await api(`${sectionPath}/grades`, { cookie: faculty, method: "PUT", body: { grades: { [studentId]: "A" }, publish: true } });
+    await api(`${sectionPath}/grades`, { cookie: faculty, method: "PUT", body: { ...assessment, publish: true } });
     assert.equal((await snapshot(student)).publishedGrades[0].grades[studentId], "A");
     assert.deepEqual((await snapshot(student)).academicSummaries.map(item => [item.studentId, item.cgpa, item.completedCredits]),
       [[studentId, 4, 3]]);

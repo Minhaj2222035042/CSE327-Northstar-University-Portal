@@ -1,3 +1,4 @@
+const { audit } = require("./activity");
 const router = require("express").Router();
 const multer = require("multer");
 const db = require("./config/db");
@@ -14,10 +15,11 @@ function check(ok, message = "Access denied.", status = 403) {
 router.use(requireSession, async (req, res, next) => {
   res.set("Cache-Control", "private, no-store");
   const faculty = req.user.role === "Faculty";
-  check(faculty || (req.user.role === "Student" && ["GET", "HEAD"].includes(req.method)));
+  const adminFile = req.user.role === "Admin" && req.method === "GET" && /^\/\d+\/(preview|download)$/.test(req.path);
+  check(adminFile || faculty || (req.user.role === "Student" && ["GET", "HEAD"].includes(req.method)));
   const schema = await portalSchema(db);
   req.term = schema.sectionTerms ? "s.semester" : "NULL";
-  req.scope = faculty ? "s.faculty_id = ? AND m.faculty_id = s.faculty_id" :
+  req.scope = adminFile ? "1=1" : faculty ? "s.faculty_id = ? AND m.faculty_id = s.faculty_id" :
     `EXISTS (SELECT 1 FROM enrollments e WHERE e.section_id=s.section_id AND e.student_id=?
       ${schema.enrollmentDrops ? "AND e.dropped_at IS NULL" : ""})`;
   next();
@@ -41,7 +43,7 @@ async function find(connection, req, lock = false) {
   check(/^[1-9]\d{0,19}$/.test(req.params.id));
   const [[row]] = await connection.execute(`SELECT m.* FROM study_materials m
     JOIN sections s USING(section_id) WHERE m.material_id=CAST(? AS UNSIGNED) AND ${req.scope}
-    ${lock ? "FOR UPDATE" : ""}`, [req.params.id, req.user.id]);
+    ${lock ? "FOR UPDATE" : ""}`, req.user.role === "Admin" ? [req.params.id] : [req.params.id, req.user.id]);
   check(row);
   return row;
 }
@@ -54,7 +56,13 @@ router.get(["/:id/download", "/:id/preview"], async (req, res, next) => {
   if (!preview) res.attachment(row.original_file_name);
   else res.set("Content-Disposition", "inline");
   res.type(row.file_type).sendFile(files.location(row.stored_file_name), { cacheControl: false }, error => {
-    if (!error) return;
+    if (!error) {
+      if (!preview && req.method === "GET" && res.statusCode === 200) {
+        audit(db,req.user,{action:"Study material downloaded",type:"Material",id:String(row.material_id),
+          sectionId:row.section_id,note:row.original_file_name}).catch(() => console.error("Download audit unavailable"));
+      }
+      return;
+    }
     if (error.code !== "ENOENT") return next(error);
     res.removeHeader("Content-Disposition");
     res.status(404).type("json").json({ success: false, message: "File unavailable. Ask the instructor to replace it." });
@@ -98,9 +106,14 @@ async function mutate(req, res) {
       fresh = await files.save(req.file);
       Object.assign(values, fresh);
     }
-    if (creating) await conn.query("INSERT INTO study_materials SET ?", [values]);
+    let materialId = old?.material_id;
+    if (creating) materialId = (await conn.query("INSERT INTO study_materials SET ?", [values]))[0].insertId;
     else if (deleting) await conn.execute("DELETE FROM study_materials WHERE material_id=?", [old.material_id]);
     else await conn.query("UPDATE study_materials SET ? WHERE material_id=?", [values, old.material_id]);
+    await audit(conn,req.user,{action:"Study material "+(creating?"uploaded":deleting?"deleted":"updated"),
+      type:"Material",id:String(materialId),sectionId:values.section_id || old.section_id,
+      note:values.original_file_name || old?.original_file_name,previousValue:old && {title:old.title},
+      newValue:deleting ? undefined : {title:values.title}});
     committing = true;
     await conn.commit();
   } catch (error) {

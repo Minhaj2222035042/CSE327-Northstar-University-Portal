@@ -27,10 +27,10 @@ function Picker({ label, options, value, change }) {
   </label>;
 }
 
-export default function StudyMaterials({ faculty }) {
+export default function StudyMaterials({ faculty, initialSection }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  const [selection, select] = useState("");
+  const [selection, select] = useState(initialSection || "");
   const [revision, refresh] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
