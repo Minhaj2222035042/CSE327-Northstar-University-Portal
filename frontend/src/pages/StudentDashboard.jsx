@@ -1,3 +1,4 @@
+import SemesterSelector from "./SemesterSelector.jsx";
 import AcademicAdvisor from "./AcademicAdvisor";
 import StudentCharts from "./StudentCharts";
 import { useState } from "react";
@@ -48,7 +49,7 @@ export default function StudentDashboard() {
       {isCurrent && <Upcoming sections={courses} />}
       {role === "Student" && <AcademicAdvisor key={id} />}
 
-      <section className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+      <section className="grid gap-5 sm:grid-cols-2 xl:grid-cols-5">
         {stats.map((card) => (
           <div
             key={card.label}
@@ -65,18 +66,13 @@ export default function StudentDashboard() {
             </h3>
           </div>
         ))}
-        <div className="min-w-0 rounded-2xl border border-cyan-200 bg-white p-6 shadow-sm">
-          <label htmlFor="dashboard-semester" className="block text-sm font-semibold text-cyan-800">
-            {isCurrent ? "Current Semester" : "Viewing Semester"}
-          </label>
-          <select id="dashboard-semester" value={selected} onChange={e => setChoice(e.target.value)}
-            className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base font-bold text-slate-900 focus:ring-2 focus:ring-cyan-600">
-            {options.map(item => <option key={item} value={item}>
-              {label(item)}{item === CURRENT_SEMESTER ? " (Current)" : ""}
-            </option>)}
-          </select>
-          {!isCurrent && <button type="button" onClick={() => setChoice(CURRENT_SEMESTER)}
-            className="mt-3 text-sm font-semibold text-cyan-800 underline">Back to {CURRENT_SEMESTER}</button>}
+        <div className="col-span-full min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-5">
+          <div className="mb-2 flex items-center justify-between gap-2 text-sm font-semibold text-cyan-800">
+            <h3>{isCurrent ? "Current Semester" : "Viewing Semester"}</h3>
+            {!isCurrent && <button type="button" onClick={() => setChoice(CURRENT_SEMESTER)}
+              className="underline">Back to {CURRENT_SEMESTER}</button>}
+          </div>
+          <SemesterSelector semesters={options} value={selected} current={CURRENT_SEMESTER} onChange={setChoice} />
         </div>
       </section>
 
@@ -85,7 +81,7 @@ export default function StudentDashboard() {
           : empty ? "No academic records available for " + semester + "."
           : semester + " · Semester GPA: " + formatGpa(semesterGpa)}
       </p>
-      {role === "Student" ? <StudentCharts key={id} /> : <div className="grid gap-5 xl:grid-cols-2">
+      {role === "Student" ? <StudentCharts key={`charts-${id}`} semester={selected} /> : <div className="grid gap-5 xl:grid-cols-2">
         {empty ? <div className="rounded-2xl border border-slate-200 bg-white p-5">
           <h3 className="text-lg font-bold">GPA &amp; CGPA Trend</h3>
           <p className="mt-4 text-sm text-slate-500">No results available for {semester}.</p>

@@ -111,13 +111,13 @@ async function download(type, canvas, rows, title) {
   if (type === "csv") setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-function Summary({ kind }) {
+function Summary({ kind, semester }) {
   const bars = kind === "attendance";
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
   const [full, setFull] = useState(false);
   const canvas = useRef(null), panel = useRef(null);
-  const title = bars ? "Attendance Summary" + (rows?.length ? " · " + rows[0].semester : "") : "Result Summary";
+  const title = bars ? "Attendance Summary - " + semester : "Result Summary";
   useEffect(() => {
     const controller = new AbortController();
     let busy = false;
@@ -125,7 +125,8 @@ function Summary({ kind }) {
       if (document.hidden || busy) return;
       busy = true;
       try {
-        const result = await request("/student/" + kind + "-summary", { signal: controller.signal });
+        const query = bars ? "?semester=" + encodeURIComponent(semester) : "";
+        const result = await request("/student/" + kind + "-summary" + query, { signal: controller.signal });
         if (!controller.signal.aborted) {
           setRows(old => JSON.stringify(old) === JSON.stringify(result.rows) ? old : result.rows);
           setError("");
@@ -145,7 +146,7 @@ function Summary({ kind }) {
       document.removeEventListener("visibilitychange", refresh);
       document.removeEventListener("fullscreenchange", resize);
     };
-  }, [kind]);
+  }, [kind, bars, semester]);
   useEffect(() => {
     if (!rows?.length) return;
     const chart = draw(canvas.current, rows, bars, title);
@@ -177,10 +178,10 @@ function Summary({ kind }) {
         Bars show marked classes and known remaining sessions. Unmarked sessions are excluded.
       </p>}
     </> : !error && <p className="py-6 text-sm text-slate-500">{!rows ? "Loading…" : bars ?
-      "No courses assigned to the current semester." : "No finalized semester results."}</p>}
+      "No attendance records for " + semester + "." : "No finalized semester results."}</p>}
     {error && <p role="alert">{error}</p>}
   </section>;
 }
-export default function StudentCharts() {
-  return <><Summary kind="attendance" /><Summary kind="result" /></>;
+export default function StudentCharts({ semester }) {
+  return <><Summary key={semester} kind="attendance" semester={semester} /><Summary kind="result" /></>;
 }

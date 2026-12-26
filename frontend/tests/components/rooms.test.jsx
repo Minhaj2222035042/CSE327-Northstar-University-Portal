@@ -14,7 +14,7 @@ for (const facultyId of [undefined,"F"]) {
     const user = userEvent.setup();
     const data = { sections: [section,{...section,id:"other",code:"QA2",facultyId:"G",classroom:null}] };
     render(<PortalContext.Provider value={{data}}><Finder facultyId={facultyId} /></PortalContext.Provider>);
-    expect(screen.getAllByText("Room Details")).toHaveLength(facultyId ? 1 : 2);
+    expect(screen.getAllByText("View Room Map")).toHaveLength(facultyId ? 1 : 2);
     const input = screen.getByLabelText("Search classrooms");
     for (const term of ["missing","QA1","R02","hall"]) {
       await user.clear(input);
@@ -24,7 +24,7 @@ for (const facultyId of [undefined,"F"]) {
     await user.selectOptions(screen.getByLabelText("floor"), "2");
     const dialog = document.querySelector("dialog");
     dialog.showModal = vi.fn();
-    await user.click(screen.getByRole("button",{name:/How to Get There/}));
+    await user.click(screen.getByRole("button",{name:"View Room Map"}));
     expect(dialog.showModal).toHaveBeenCalled();
     expect(dialog.textContent).toContain("Test instruction");
   });

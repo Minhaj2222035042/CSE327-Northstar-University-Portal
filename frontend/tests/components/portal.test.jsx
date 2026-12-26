@@ -149,7 +149,7 @@ test("student pages render scoped records, include semester history and hide reg
   data.studentInvoices = [{ id: "INV", studentId: student.id, amount: 650, status: "Pending", description: "Tuition" }];
   const { user } = mount(path => path === "/api/auth/me" ? success({ user: student }) : success({ data }));
   expect(await screen.findByRole("heading", { name: /Welcome, Fictional Student/ })).toBeVisible();
-  expect(await screen.findByRole("heading", { name: "Attendance Summary" })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Attendance Summary - QA Term" })).toBeVisible();
   expect(screen.getByRole("heading", { name: "Result Summary" })).toBeVisible();
   expect(screen.getByText("100.0%")).toBeVisible();
   expect(screen.queryByRole("button", { name: /Admin Workspace/ })).toBeNull();
@@ -358,4 +358,78 @@ test.each([student, faculty])("Study Materials navigation and controls for $role
   expect(Boolean(screen.queryByText("Upload"))).toBe(account.role === "Faculty");
   await user.type(screen.getByRole("searchbox"), "xyz");
   expect(screen.getByText("No matching materials.")).toBeVisible();
+});
+
+test("one advisor survives trimester changes and stays off Semester History", async () => {
+  const data = snapshot();
+  const current = import.meta.env.VITE_CURRENT_SEMESTER || "Fall 2026";
+  data.sections = [{ ...section, semester: current },
+    { ...section, id: "QA-2", code: "QA102", semester: "Summer 2025" }];
+  data.enrollments.push({ studentId: student.id, sectionId: "QA-2" });
+  const { user } = mount(path => {
+    if (path === "/api/auth/me") return success({ user: student });
+    if (path === "/api/student/ai/analysis") return success({ summary: "Ready" });
+    return success({ data });
+  });
+  const panels = () => screen.queryAllByText("AI Academic Advisor");
+  await screen.findByText("AI Academic Advisor");
+  await user.type(screen.getByLabelText("Study question"), "Exams?");
+  const selector = screen.getByRole("group", { name: "Select semester" });
+  for (let i = 0; i < 12; i++) {
+    await user.click(within(selector).getByText(i % 2 ? current : "Summer 2025"));
+    expect(panels()).toHaveLength(1);
+    expect(screen.getByLabelText("Study question")).toHaveValue("Exams?");
+    expect(screen.getByText(i % 2 ? "QA101" : "QA102")).toBeVisible();
+    expect(screen.getByText(i % 2 ? "100.0%" : "No records")).toBeVisible();
+  }
+  for (let i = 0; i < 4; i++) {
+    await user.click(screen.getByRole("button", { name: "Semester History" }));
+    expect(screen.getByRole("group", { name: "Select semester" })).toBeVisible();
+    expect(panels()).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Dashboard" }));
+    expect(panels()).toHaveLength(1);
+  }
+});
+
+test("attendance follows the semester while result history stays mounted", async () => {
+  const data = snapshot();
+  data.sections = [{ ...section, semester: "Fall 2026" }];
+  const { user, fetch } = mount(path => {
+    if (path === "/api/auth/me") return success({ user: student });
+    if (path === "/api/student/ai/analysis") return success({});
+    return success({ data });
+  });
+  const selector = await screen.findByRole("group", { name: "Select semester" });
+  const calls = kind => fetch.mock.calls.filter(([url]) => url.includes("/student/" + kind + "-summary"));
+  let previous;
+  for (const semester of ["Fall 2026", "Summer 2026", "Spring 2026", "Fall 2025", "Fall 2026"]) {
+    await user.click(within(selector).getByText(semester));
+    expect(await screen.findByText("No attendance records for " + semester + ".")).toBeVisible();
+    expect(screen.getByText("Attendance Summary - " + semester)).toBeVisible();
+    const [url, options] = calls("attendance").at(-1);
+    expect(new URL(url).searchParams.get("semester")).toBe(semester);
+    if (previous) expect(previous.aborted).toBe(true);
+    previous = options.signal;
+    expect(calls("result")).toHaveLength(1);
+    expect(screen.getAllByText("AI Academic Advisor")).toHaveLength(1);
+  }
+});
+
+test("faculty semester arrows follow chronological order and retain undated records", async () => {
+  const data = snapshot();
+  data.sections.push({ ...section, id: "QA-3", semester: "Fall 2023", active: false },
+    { ...section, id: "QA-4", semester: "Spring 2025", active: false });
+  const { user } = mount(path => path === "/api/auth/me" ? success({ user: faculty }) : success({ data }));
+  const group = within(await screen.findByRole("group", { name: "Select semester" }));
+  const newer = group.getByRole("button", { name: "Newer semester" });
+  const older = group.getByRole("button", { name: "Older semester" });
+  expect(newer).toBeDisabled();
+  await user.click(group.getByText("Fall 2025"));
+  for (const name of ["Spring 2025", "Fall 2023", "QA Term"]) {
+    await user.click(older);
+    expect(group.getByRole("button", { name, pressed: true })).toBeVisible();
+  }
+  expect(older).toBeDisabled();
+  await user.click(newer);
+  expect(group.getByRole("button", { name: "Fall 2023", pressed: true })).toBeVisible();
 });

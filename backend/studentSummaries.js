@@ -35,7 +35,7 @@ function results(rows) {
   return history;
 }
 
-async function summary(db, id, kind) {
+async function summary(db, id, kind, semester) {
   const { enrollmentDrops } = await portalSchema(db);
   const enrolled = `FROM enrollments e JOIN sections s ON s.section_id=e.section_id
     JOIN courses c ON c.course_code=s.course_code
@@ -58,9 +58,10 @@ async function summary(db, id, kind) {
     LEFT JOIN attendance_sessions a ON a.section_id=s.section_id
       AND (s.semester IS NOT NULL OR a.session_date BETWEEN t.start_date AND t.end_date)
     LEFT JOIN attendance_marks m ON m.attendance_id=a.attendance_id AND m.student_id=e.student_id
-    WHERE t.term_status='Current' AND (s.semester IS NOT NULL OR a.attendance_id IS NOT NULL)
+    WHERE ${semester === undefined ? "t.term_status='Current'" : "t.semester=?"} AND (s.semester IS NOT NULL OR a.attendance_id IS NOT NULL)
     GROUP BY t.semester,s.section_id,s.course_code,s.section_number,c.course_title,f.full_name,s.planned_classes
-    ORDER BY s.course_code,s.section_number`, [id]);
+    ${semester === undefined ? "" : "HAVING COUNT(m.attendance_status) > 0"}
+    ORDER BY s.course_code,s.section_number`, semester === undefined ? [id] : [id, semester]);
   return rows.map(attendance);
 }
 module.exports = { summary, results, attendance };

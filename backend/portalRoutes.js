@@ -224,7 +224,12 @@ function submission(value, students, options, complete) {
 for (const kind of ["attendance", "result"]) {
   router.get("/student/" + kind + "-summary", requireSession, async (req, res) => {
     requireCondition(req.user.role === "Student", "Student access required.", 403);
-    const rows = await require("./studentSummaries").summary(db, req.user.id, kind);
+    const semester = kind === "attendance" ? req.query.semester : undefined;
+    if (semester !== undefined) {
+      requireCondition(typeof semester === "string" && /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/.test(semester)
+        && semester === semester.trim(), "Invalid semester.");
+    }
+    const rows = await require("./studentSummaries").summary(db, req.user.id, kind, semester);
     res.set("Cache-Control", "no-store").json({ success: true, rows });
   });
 }

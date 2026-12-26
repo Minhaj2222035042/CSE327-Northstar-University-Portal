@@ -1,3 +1,4 @@
+import SemesterSelector from "./SemesterSelector.jsx";
 import { Room, Upcoming } from "./Rooms";
 import { ProfileAvatar, WeeklyRoutine } from "./AcademicDashboardWidgets.jsx";
 import { useState } from "react";
@@ -131,7 +132,6 @@ export default function FacultyOverview({ page, facultyId }) {
     setFloor("");
   }
 
-  const semesterIndex = semesters.indexOf(semester);
 
   return (
     <div className="space-y-6">
@@ -202,56 +202,7 @@ export default function FacultyOverview({ page, facultyId }) {
 
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-
-          {/* Previous Semester */}
-          <button
-            type="button"
-            aria-label="Previous semester"
-            disabled={semesterIndex >= semesters.length - 1}
-            onClick={() =>
-              handleSemesterChange(
-                semesters[semesterIndex + 1]
-              )
-            }
-            className="min-h-11 rounded-xl border border-slate-200 px-4 py-3 text-slate-600 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            &#10094;
-          </button>
-
-          {/* Semester Buttons */}
-          {semesters.map(item => (
-            <button
-              key={item}
-              type="button"
-              aria-pressed={semester === item}
-              onClick={() => handleSemesterChange(item)}
-              className={`min-h-11 flex-1 whitespace-nowrap rounded-xl px-5 py-3 text-sm font-semibold transition ${
-                semester === item
-                  ? "bg-cyan-700 text-white shadow-sm"
-                  : "bg-slate-100 text-slate-700 hover:bg-cyan-50 hover:text-cyan-700"
-              }`}
-            >
-              {item}
-            </button>
-          ))}
-
-          {/* Next Semester */}
-          <button
-            type="button"
-            aria-label="Next semester"
-            disabled={semesterIndex <= 0}
-            onClick={() =>
-              handleSemesterChange(
-                semesters[semesterIndex - 1]
-              )
-            }
-            className="min-h-11 rounded-xl border border-slate-200 px-4 py-3 text-slate-600 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            &#10095;
-          </button>
-
-        </div>
+        <SemesterSelector semesters={semesters} value={semester} current={CURRENT_SEMESTER} onChange={handleSemesterChange} />
 
         {!isCurrentSemester && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">

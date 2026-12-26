@@ -1,3 +1,4 @@
+import SemesterSelector from "./SemesterSelector.jsx";
 import { useEffect, useState } from "react";
 import { API_URL, request } from "../services/authService";
 
@@ -51,9 +52,12 @@ export default function StudyMaterials({ faculty }) {
     <h1 className="text-2xl font-bold">Study Materials</h1>
     {error ? <p role="alert">{error} <button className={action} onClick={reload}>Retry</button></p>
       : !data ? <p>Loading materials…</p> : !current ? <p>No courses available.</p> : <>
-      <div className={panel + " grid gap-4 sm:grid-cols-[1fr_2fr_1fr]"}>
-        <Picker label="Semester" value={current.semester} options={[...new Set(sections.map(s => s.semester))].map(t => [t,t])}
-          change={v => select(sections.find(s => s.semester === v).section_id)} />
+      <div className={panel + " grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"}>
+        <div className="col-span-full min-w-0">
+          <h2 className="mb-2 font-semibold">Semester</h2>
+          <SemesterSelector semesters={sections.map(s => s.semester)} value={current.semester}
+            onChange={v => select(sections.find(s => s.semester === v).section_id)} />
+        </div>
         <Picker label="Course" value={current.course_code} options={[...new Map(term.map(s => [s.course_code, s.course_code + " · " + s.course_title]))]}
           change={v => select(term.find(s => s.course_code === v).section_id)} />
         <Picker label="Section" value={current.section_id} options={course.map(s => [s.section_id, s.section_number])} change={select} />

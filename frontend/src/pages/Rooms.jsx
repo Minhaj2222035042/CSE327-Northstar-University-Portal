@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePortal } from "../context/usePortal";
+import RoomMapPopup from "./RoomMapPopup.jsx";
+import { displayFloor, resolveRoom } from "../services/roomMap.js";
 
 const fields = {
   building: "🏢 Building", floor: "🔢 Floor", description: "📍 Location",
@@ -12,39 +14,29 @@ const action = "rounded-lg bg-cyan-50 px-3 py-2 font-semibold text-cyan-900 hove
 
 export function Room({ section: s }) {
   const dialog = useRef(null);
-  const [directions, setDirections] = useState(false);
-  const r = s.classroom || {};
-  function open(mode) {
-    setDirections(mode);
-    dialog.current.showModal();
+  const [opened, setOpened] = useState(false);
+  const location = resolveRoom(s);
+  function open() {
+    if (!dialog.current.open) {
+      setOpened(true);
+      dialog.current.showModal();
+    }
   }
-  const location = <div className="break-words">
-    <strong>🚪 {s.room || "Room TBA"}</strong>
-    <div>🏢 {r.building || "Building TBA"} · 🔢 Floor {r.floor || "TBA"}</div>
-    {s.roomChangedAt && <strong className="text-amber-800">Room updated {String(s.roomChangedAt).slice(0,10)}</strong>}
-  </div>;
   return <div className="my-2 space-y-2 whitespace-normal text-sm text-slate-800">
-    {location}
-    <div className="flex flex-wrap gap-2">
-      <button type="button" className={action} onClick={() => open(false)}>Room Details</button>
-      <button type="button" className={action} onClick={() => open(true)}>🧭 How to Get There</button>
+    <div className="break-words">
+      <strong>🚪 {s.room || "Room TBA"}</strong>
+      <div>🏢 {location.buildingName} · {displayFloor(location.floor)}</div>
+      {location.floorEvidence === "Estimated from room code" && <p className="text-xs text-slate-500">Estimated level</p>}
+      {s.roomChangedAt && <strong className="text-amber-800">Room updated {String(s.roomChangedAt).slice(0,10)}</strong>}
     </div>
-    <dialog ref={dialog} aria-label="Classroom" className="m-auto w-[min(92vw,30rem)] rounded-2xl p-6 text-left shadow-xl backdrop:bg-slate-950/50">
-      <div className="space-y-3 break-words">
-        <button type="button" className={action+" float-right"} onClick={() => dialog.current.close()}>Close</button>
-        <h2 className="text-xl font-bold">{s.code} · Section {s.section}</h2>
-        <p>{s.title} · {s.facultyName || "Faculty TBA"}</p>
-        <p>🕒 {s.schedule || "Schedule TBA"}</p>
-        {location}
-        <p>📍 {r.description || "Location description unavailable."}</p>
-        {directions ? <>
-          <h3 className="font-bold">How to Get There</h3>
-          {r.steps?.length ? <>
-            <p>From {r.start}</p>
-            <ol className="list-decimal space-y-2 pl-5">{r.steps.map((step,i) => <li key={i}>{step}</li>)}</ol>
-          </> : <p>Navigation instructions are not available for this classroom.</p>}
-          {Object.keys(fields).slice(5).map(k => r[k] && <p key={k}><b>{fields[k]}</b> · {r[k]}</p>)}
-        </> : <button className={action} type="button" onClick={() => setDirections(true)}>How to Get There</button>}
+    <button type="button" className={action} onClick={open}>View Room Map</button>
+    <dialog ref={dialog} onClose={()=>setOpened(false)} aria-label="Room map" className="m-auto max-h-[90dvh] w-[min(94vw,42rem)] overflow-y-auto rounded-2xl bg-white p-4 text-left text-slate-800 shadow-xl backdrop:bg-slate-950/60 sm:p-6">
+      <div className="space-y-4 break-words">
+        <div className="flex items-start justify-between gap-3">
+          <div><p className="text-xs font-semibold text-cyan-800">Classroom location</p><h2 className="text-2xl font-bold text-slate-950">{s.room || "Room TBA"}</h2></div>
+          <button type="button" className={action} onClick={()=>dialog.current.close()}>Close</button>
+        </div>
+        {opened && <RoomMapPopup section={s} location={location}/>}
       </div>
     </dialog>
   </div>;

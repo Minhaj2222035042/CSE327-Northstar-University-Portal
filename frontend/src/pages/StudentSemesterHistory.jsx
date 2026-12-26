@@ -1,3 +1,4 @@
+import SemesterSelector from "./SemesterSelector.jsx";
 import { useState } from "react";
 import { usePortal } from "../context/usePortal.js";
 import { getEnrolledSections, getStudentGrades } from "../services/portalSelectors.js";
@@ -22,7 +23,6 @@ export default function StudentSemesterHistory() {
   // Open the latest previous semester first, if it is available.
   const previous = dated.find(term => currentOrder !== null && semesterOrder(term.semester) < currentOrder);
   const selected = terms.find(term => term.semester === chosen) || previous || terms[0];
-  const index = dated.indexOf(selected);
   const displayTerm = name => name === "Unspecified" ? "Term not recorded" : name;
   const rows = new Map((selected?.courses ?? []).map(course => [course.id, { ...course, grade: null, point: null }]));
   for (const grade of selected?.grades ?? []) rows.set(grade.id, { ...rows.get(grade.id), ...grade });
@@ -62,17 +62,9 @@ export default function StudentSemesterHistory() {
         <h3 className="text-lg font-bold text-slate-900">Select Semester</h3>
         {!selected ? <p className="mt-4 text-sm text-slate-500">No academic history is available yet.</p> : (
           <>
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              <button type="button" disabled={index < 0 || index >= dated.length - 1} aria-label="Previous semester"
-                onClick={() => setChosen(terms[index + 1].semester)}
-                className="rounded-xl border border-slate-200 px-4 py-3 disabled:opacity-40">Older</button>
-              <select aria-label="Select semester" value={selected.semester} onChange={event => setChosen(event.target.value)}
-                className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white p-3 text-sm font-semibold">
-                {terms.map(term => <option key={term.semester} value={term.semester}>{displayTerm(term.semester)}{term.semester === CURRENT_SEMESTER ? " (Current)" : ""}</option>)}
-              </select>
-              <button type="button" disabled={index <= 0} aria-label="Next semester"
-                onClick={() => setChosen(terms[index - 1].semester)}
-                className="rounded-xl border border-slate-200 px-4 py-3 disabled:opacity-40">Newer</button>
+            <div className="mt-3">
+              <SemesterSelector semesters={terms.map(term => term.semester)} value={selected.semester}
+                current={CURRENT_SEMESTER} onChange={setChosen} />
             </div>
             <div className="mt-5 grid gap-3 sm:grid-cols-3">
               {[
