@@ -39,7 +39,10 @@ const success = fields => reply({ success: true, ...fields });
 const failure = (message, status) => reply({ success: false, message }, status);
 
 function mount(api) {
-  const fetch = vi.fn((url, options) => api(new URL(url).pathname, options));
+  const fetch = vi.fn((url, options) => {
+    const path = new URL(url).pathname;
+    return path.endsWith("-summary") ? success({ rows: [] }) : api(path, options);
+  });
   vi.stubGlobal("fetch", fetch);
   render(<AuthProvider><AuthenticatedPortalRoot /></AuthProvider>);
   return { user: userEvent.setup(), fetch };
@@ -146,7 +149,9 @@ test("student pages render scoped records, include semester history and hide reg
   data.studentInvoices = [{ id: "INV", studentId: student.id, amount: 650, status: "Pending", description: "Tuition" }];
   const { user } = mount(path => path === "/api/auth/me" ? success({ user: student }) : success({ data }));
   expect(await screen.findByRole("heading", { name: /Welcome, Fictional Student/ })).toBeVisible();
-  expect(within(screen.getByRole("img", { name: /Present 1, late 0, absent 0/ })).getByText("100.0%")).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Attendance Summary" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Result Summary" })).toBeVisible();
+  expect(screen.getByText("100.0%")).toBeVisible();
   expect(screen.queryByRole("button", { name: /Admin Workspace/ })).toBeNull();
   expect(screen.queryByText(/course advisor|recommendations/i)).toBeNull();
   const navigate = name => user.click(screen.getByRole("button", { name }));

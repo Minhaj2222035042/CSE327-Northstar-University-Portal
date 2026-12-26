@@ -1,4 +1,5 @@
 import AcademicAdvisor from './AcademicAdvisor';
+import StudentCharts from './StudentCharts';
 import { Room } from '../components/Room';
 import { Text, View } from 'react-native';
 import { useSession } from '../auth/SessionContext';
@@ -37,6 +38,7 @@ export default function Home({ navigation }) {
         </View>
       </Card>
       <AcademicAdvisor />
+      <StudentCharts key={user.id} />
       <Card>
         <Text accessibilityRole="header" style={styles.heading}>Upcoming classes</Text>
         {upcoming.length === 0 && <Text style={styles.body}>No weekly meeting times are available.</Text>}

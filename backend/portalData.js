@@ -63,6 +63,7 @@ async function loadPortal(connection, user) {
   const sections = await query(connection, `
     SELECT s.section_id AS id, s.course_code AS code, c.course_title AS title, s.section_number AS section,
            s.faculty_id AS facultyId, s.capacity, c.credits, s.schedule_text AS schedule, s.room,
+           ${schema.plans ? "s.planned_classes" : "NULL"} AS plannedClasses,
            (SELECT MAX(h.activity_timestamp) FROM activity_history h
             WHERE h.section_id = s.section_id AND h.activity_type = 'Classroom changed') AS roomChangedAt,
            ${schema.sectionTerms ? "s.semester" : "NULL"} AS semester, s.is_active AS active, ${courseActive} AS courseActive,

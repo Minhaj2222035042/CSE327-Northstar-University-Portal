@@ -1,4 +1,5 @@
 import AcademicAdvisor from "./AcademicAdvisor";
+import StudentCharts from "./StudentCharts";
 import { useState } from "react";
 import { dashboardSemester } from "../services/dashboardSemester.js";
 import { Room, Upcoming } from "./Rooms";
@@ -84,13 +85,13 @@ export default function StudentDashboard() {
           : empty ? "No academic records available for " + semester + "."
           : semester + " · Semester GPA: " + formatGpa(semesterGpa)}
       </p>
-      <div className="grid gap-5 xl:grid-cols-2">
+      {role === "Student" ? <StudentCharts key={id} /> : <div className="grid gap-5 xl:grid-cols-2">
         {empty ? <div className="rounded-2xl border border-slate-200 bg-white p-5">
           <h3 className="text-lg font-bold">GPA &amp; CGPA Trend</h3>
           <p className="mt-4 text-sm text-slate-500">No results available for {semester}.</p>
         </div> : <GpaChart progress={progress} />}
         <AttendanceChart attendance={attendance} />
-      </div>
+      </div>}
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex items-center justify-between border-b border-slate-100 p-6">

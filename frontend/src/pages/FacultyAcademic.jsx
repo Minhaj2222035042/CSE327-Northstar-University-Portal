@@ -99,6 +99,7 @@ function AcademicEditor({ page, facultyId, section, date }) {
   const { data, actor, commitChange, can } = usePortal();
 
   const attendance = page === "Record Attendance";
+  const [planned, setPlanned] = useState(section.plannedClasses ?? "");
 
   const previousAttendance = data.attendance.find(
     a => a.sectionId === section.id && a.date === date
@@ -209,6 +210,22 @@ function AcademicEditor({ page, facultyId, section, date }) {
   return (
     <section className={panel}>
       <h3 className="text-xl font-bold">{section.title}</h3>
+      {attendance && !locked && <form className="my-3 flex flex-wrap items-center gap-3" onSubmit={async event => {
+        event.preventDefault();
+        try {
+          await commitChange(`/sections/${encodeURIComponent(section.id)}/plan`, "PUT",
+            { facultyId, planned: planned === "" ? null : Number(planned) });
+          setError(false);
+          setMessage("Class plan saved.");
+        } catch (failure) {
+          setError(true);
+          setMessage(failure.message);
+        }
+      }}>
+        <label>Planned classes <input className="w-32 rounded border p-2" type="number" min="0" max="65535"
+          placeholder="Unknown" value={planned} onChange={event => setPlanned(event.target.value)} /></label>
+        <button className="rounded bg-cyan-700 px-4 py-2 text-white" disabled={pending}>Save plan</button>
+      </form>}
 
       <p className="mt-2 text-sm text-slate-500">
         Acting user: {actor.name} ({actor.role})

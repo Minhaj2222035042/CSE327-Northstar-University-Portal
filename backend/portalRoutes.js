@@ -221,6 +221,25 @@ function submission(value, students, options, complete) {
   return entries;
 }
 
+for (const kind of ["attendance", "result"]) {
+  router.get("/student/" + kind + "-summary", requireSession, async (req, res) => {
+    requireCondition(req.user.role === "Student", "Student access required.", 403);
+    const rows = await require("./studentSummaries").summary(db, req.user.id, kind);
+    res.set("Cache-Control", "no-store").json({ success: true, rows });
+  });
+}
+
+router.put("/sections/:sectionId/plan", requireSession, mutation(async (connection, req) => {
+  const { section, id } = await facultyRoster(connection, req);
+  const count = req.body.planned;
+  const [row] = await query(connection, "SELECT COUNT(*) AS sessions FROM attendance_sessions WHERE section_id=?", [id]);
+  requireCondition(count === null || (Number.isInteger(count) && count >= Number(row.sessions) && count <= 65535),
+    "Enter a whole number at least as large as the recorded session count.");
+  await query(connection, "UPDATE sections SET planned_classes=? WHERE section_id=?", [count, id]);
+  await audit(connection, req.user, { action: "Class plan updated", type: "Section", id, sectionId: id,
+    previousValue: section.planned_classes, newValue: count, note: "Planned classes" });
+}));
+
 router.put("/sections/:sectionId/attendance", requireSession, mutation(async (connection, req) => {
   const { id, facultyId, students } = await facultyRoster(connection, req);
   const date = text(req.body.date, 10, "session date");

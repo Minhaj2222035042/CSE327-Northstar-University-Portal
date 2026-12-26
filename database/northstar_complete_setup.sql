@@ -5640,6 +5640,7 @@ CREATE TABLE IF NOT EXISTS academic_terms (
  end_date DATE NOT NULL,
  term_status ENUM('Completed','Current') NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+ALTER TABLE sections ADD COLUMN IF NOT EXISTS planned_classes SMALLINT UNSIGNED NULL;
 ALTER TABLE students
  ADD COLUMN IF NOT EXISTS admission_semester VARCHAR(40) NULL,
  ADD COLUMN IF NOT EXISTS current_trimester TINYINT UNSIGNED NULL,

@@ -19,6 +19,7 @@ jest.mock('../../src/api/client', () => ({ request: jest.fn() }));
 jest.mock('../../src/hooks/useResource', () => ({ usePortal: jest.fn(), useResource: jest.fn() }));
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 jest.mock('@react-navigation/native', () => ({
+  useFocusEffect: jest.fn(),
   NavigationContainer: ({ children }) => children,
   DefaultTheme: { colors: {} },
 }));
@@ -74,7 +75,14 @@ beforeEach(() => {
   SecureStore.deleteItemAsync.mockResolvedValue(undefined);
   request.mockResolvedValue({ user, token });
   usePortal.mockReturnValue({ data, busy: false, error: '', refresh: jest.fn() });
-  useResource.mockReturnValue({ data: { cgpa: '3.20', trend: 'Improving' }, error: '' });
+  useResource.mockImplementation(path => {
+    if (path.endsWith('/attendance-summary')) return { data: [{ id: 'QA', code: 'QA101', section: 2,
+      semester: 'Fall', title: 'Fixture Course', present: 1, absent: 0, remaining: 2,
+      planned: 3, unmarked: 0, percentage: 100 }] };
+    if (path.endsWith('/result-summary')) return { data: [{ semester: 'Spring', cgpa: 3, gpa: 3,
+      earned: 3, cumulativeEarned: 3 }] };
+    return { data: { cgpa: '3.20', trend: 'Improving' }, error: '' };
+  });
 });
 
 afterEach(() => jest.restoreAllMocks());
@@ -185,6 +193,10 @@ test('home and billing show backend totals, published progress and recorded regi
   const first = render(<StudentScreen><Home navigation={navigation} /></StudentScreen>);
   expect(await screen.findByText('Fixture Student')).toBeTruthy();
   expect(screen.getByText('AI Academic Advisor')).toBeTruthy();
+  fireEvent.press(screen.getByText('QA101 (2)'));
+  expect(screen.getByText(/Attendance 100.00%/)).toBeTruthy();
+  fireEvent.press(screen.getByText('Spring'));
+  expect(screen.getByText(/CGPA 3.00/)).toBeTruthy();
   expect(screen.getByText('Semester · Fall')).toBeTruthy();
   expect(screen.getByText('Completed credits')).toBeTruthy();
   expect(screen.getByText('QA101 · Fixture Course · Section 2')).toBeTruthy();
