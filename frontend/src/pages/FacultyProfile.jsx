@@ -11,7 +11,7 @@ const fields = [
   { key: "phone", label: "Phone Number", type: "tel" },
   { key: "emergencyContact", label: "Emergency Contact", type: "tel" },
   { key: "dateOfBirth", label: "Date of Birth", type: "date" },
-  { key: "education", label: "Educational Qualification", type: "text" },
+  { key: "educationalQualification", label: "Educational Qualification", type: "text" },
   { key: "department", label: "Department", type: "text" },
   { key: "designation", label: "Position / Designation", type: "text" },
 ];
@@ -103,58 +103,42 @@ function FacultyProfileForm({ profile }) {
     reader.readAsDataURL(file);
   }
 
-  async function saveProfile(event) {
-    event.preventDefault();
+ async function saveProfile(event) {
+  event.preventDefault();
 
-    if (!canEdit || pending) return;
+  if (!canEdit || pending) return;
 
-    if (!draft.name?.trim()) {
-      setFeedback({
-        error: true,
-        message: "Full name is required.",
-      });
-      return;
-    }
+  const payload = {
+  email: draft.email || "",
+  phone: draft.phone || "",
+  emergencyContact: draft.emergencyContact || "",
+  dateOfBirth: draft.dateOfBirth || null,
+  educationalQualification: draft.educationalQualification || ""
+};
+if (picture && picture !== (profile.profilePicture || "")) {
+  payload.profilePicture = picture;
+}
+  setPending(true);
+  setFeedback(null);
 
-    const unsupportedChanges = fields.some(
-      ({ key }) =>
-        !["email", "phone"].includes(key) &&
-        (draft[key] || "") !== (profile[key] || "")
-    ) || picture !== (profile.profilePicture || "");
+  try {
+    await commitChange("/profiles/me", "PATCH", payload);
 
-    if (unsupportedChanges) {
-      setFeedback({
-        error: true,
-        message:
-          "Extended profile fields and pictures require backend support. Email and phone can currently be saved.",
-      });
-      return;
-    }
+    setEditing(false);
 
-    setPending(true);
-    setFeedback(null);
-
-    try {
-      await commitChange("/profiles/me", "PATCH", {
-        email: draft.email || "",
-        phone: draft.phone || "",
-      });
-
-      setEditing(false);
-
-      setFeedback({
-        error: false,
-        message: "Contact information updated successfully.",
-      });
-    } catch (error) {
-      setFeedback({
-        error: true,
-        message: error.message || "Unable to update profile.",
-      });
-    } finally {
-      setPending(false);
-    }
+    setFeedback({
+      error: false,
+      message: "Profile information updated successfully."
+    });
+  } catch (error) {
+    setFeedback({
+      error: true,
+      message: error.message || "Unable to update profile."
+    });
+  } finally {
+    setPending(false);
   }
+}
 
   function renderField(field) {
     return (
@@ -171,8 +155,10 @@ function FacultyProfileForm({ profile }) {
             id={`faculty-${field.key}`}
             type={field.type}
             value={draft[field.key] || ""}
-            required={field.key === "name"}
-            disabled={pending}
+            disabled={
+  pending ||
+  ["name", "department", "designation"].includes(field.key)
+}
             max={
               field.type === "date"
                 ? new Date().toISOString().slice(0, 10)

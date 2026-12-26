@@ -18,94 +18,220 @@ export function ProfileAvatar({ profile, fallback }) {
 }
 
 export function GpaChart({ progress }) {
-  const terms = progress.terms.filter(term => semesterOrder(term.semester) !== null && (term.gpa !== null || term.cgpa !== null));
+  const terms = progress.terms.filter(
+    t => semesterOrder(t.semester) !== null &&
+    (numeric(t.gpa) !== null || numeric(t.cgpa) !== null)
+  );
+
+  const width = Math.max(520, terms.length * 110);
+  const height = 280;
+  const x = i => terms.length === 1
+    ? width / 2
+    : 55 + i * (width - 110) / (terms.length - 1);
+  const y = v => 225 - Number(v) * 48;
+
+  const series = [
+    ["gpa", "GPA", "#334155"],
+    ["cgpa", "CGPA", "#0284c7"],
+  ];
+
   return (
     <section className={panel}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="text-lg font-bold text-slate-900">GPA &amp; CGPA Trend</h3>
-          <p className="mt-1 text-sm text-slate-500">Published results by semester · 4.00 scale</p>
-        </div>
-        <div className="flex flex-wrap gap-3 text-xs text-slate-600">
-          <span className="flex items-center gap-2"><i className="h-3 w-3 rounded bg-cyan-600" /> GPA</span>
-          <span className="flex items-center gap-2"><i className="h-3 w-3 rounded bg-indigo-600" /> CGPA</span>
-        </div>
-      </div>
+      <h3 className="text-lg font-bold text-slate-900">
+        GPA &amp; CGPA Trend
+      </h3>
+      <p className="text-sm text-slate-500">
+        Semester-wise academic progress
+      </p>
+
       {!terms.length ? (
-        <p className="my-10 text-center text-sm text-slate-500">No dated, published semester results are available for the graph.</p>
+        <p className="my-12 text-center text-sm text-slate-500">
+          No published semester results available.
+        </p>
       ) : (
         <div className="mt-5 overflow-x-auto">
-          <div className="flex gap-2" style={{ minWidth: Math.max(300, terms.length * 96 + 45) }} role="img" aria-label={terms.map(term => `${term.semester}: GPA ${formatGpa(term.gpa)}, CGPA ${formatGpa(term.cgpa)}`).join("; ")}>
-            <div className="relative h-44 w-7 shrink-0 text-xs text-slate-500" aria-hidden="true">
-              {[4, 3, 2, 1, 0].map(value => <span key={value} className="absolute right-0 -translate-y-1/2" style={{ top: `${100 - value * 25}%` }}>{value}</span>)}
-            </div>
-            <div className="relative flex min-w-0 flex-1 gap-4" aria-hidden="true">
-              <div className="pointer-events-none absolute inset-x-0 top-0 h-44">
-                {[0, 25, 50, 75, 100].map(percent => <div key={percent} className="absolute w-full border-t border-slate-200" style={{ top: `${percent}%` }} />)}
-              </div>
-              {terms.map(term => (
-                <div key={term.semester} className="relative min-w-[76px] flex-1 text-center">
-                  <div className="mx-auto flex h-44 max-w-[100px] items-end justify-center gap-2">
-                    {[[term.gpa, "bg-cyan-600"], [term.cgpa, "bg-indigo-600"]].map(([value, color]) => (
-                      <div key={color} className="flex h-full w-1/2 flex-col justify-end">
-                        {numeric(value) !== null && (
-                          <div className={`relative w-full rounded-t-md ${color}`} style={{ height: `${Math.max(0, Math.min(4, value)) * 25}%`, minHeight: value === 0 ? "2px" : undefined }} />
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                  <p className="mt-3 text-xs font-semibold text-slate-700">{term.semester}</p>
-                  <p className="mt-1 whitespace-nowrap text-xs text-cyan-700">{formatGpa(term.gpa)} / <span className="text-indigo-700">{formatGpa(term.cgpa)}</span></p>
-                </div>
-              ))}
-            </div>
-          </div>
+          <svg
+            viewBox={`0 0 ${width} ${height}`}
+            className="w-full"
+            style={{ minWidth: width }}
+            role="img"
+            aria-label={terms.map(t =>
+              `${t.semester}: GPA ${formatGpa(t.gpa)}, CGPA ${formatGpa(t.cgpa)}`
+            ).join("; ")}
+          >
+            {[0, 1, 2, 3, 4].map(v => (
+              <g key={v}>
+                <line
+                  x1="40" x2={width - 25}
+                  y1={y(v)} y2={y(v)}
+                  stroke="#e2e8f0"
+                />
+                <text x="25" y={y(v) + 4}
+                  fontSize="11" fill="#64748b">
+                  {v}
+                </text>
+              </g>
+            ))}
+
+            {series.map(([key, label, color]) => (
+              <g key={key}>
+                {terms.slice(1).map((t, i) =>
+                  numeric(t[key]) !== null &&
+                  numeric(terms[i][key]) !== null ? (
+                    <line
+                      key={i}
+                      x1={x(i)}
+                      y1={y(terms[i][key])}
+                      x2={x(i + 1)}
+                      y2={y(t[key])}
+                      stroke={color}
+                      strokeWidth="2.5"
+                    />
+                  ) : null
+                )}
+
+                {terms.map((t, i) =>
+                  numeric(t[key]) !== null ? (
+                    <g key={t.semester}>
+                      <circle cx={x(i)} cy={y(t[key])}
+                        r="4.5" fill={color}>
+                        <title>{label}: {formatGpa(t[key])}</title>
+                      </circle>
+                      <text
+                        x={x(i)}
+                        y={y(t[key]) + (key === "gpa" ? -12 : 18)}
+                        textAnchor="middle"
+                        fontSize="11"
+                        fontWeight="bold"
+                        fill={color}
+                      >
+                        {formatGpa(t[key])}
+                      </text>
+                    </g>
+                  ) : null
+                )}
+              </g>
+            ))}
+
+            {terms.map((t, i) => (
+              <text key={t.semester}
+                x={x(i)} y="255"
+                textAnchor="middle"
+                fontSize="11" fill="#64748b">
+                {t.semester}
+              </text>
+            ))}
+          </svg>
         </div>
       )}
-      <p className="mt-4 text-xs text-slate-500">Historical CGPA uses cumulative credit-weighted published grades when no official historical CGPA is supplied. The headline CGPA uses the server summary when available.</p>
-      {progress.unknownTermResults && <p className="mt-2 text-xs text-amber-800">Results with an unidentified term are excluded from the chronological graph, but may contribute to the overall CGPA.</p>}
+
+      <div className="mt-4 flex justify-center gap-6 text-sm">
+        <span className="font-semibold text-sky-600">● CGPA</span>
+        <span className="font-semibold text-slate-700">● GPA</span>
+      </div>
+
+      <p className="mt-4 text-xs text-slate-500">
+        Based on published grades. Historical CGPA is
+        credit-weighted when official values are unavailable.
+      </p>
+
+      {progress.unknownTermResults && (
+        <p className="mt-2 text-xs text-amber-800">
+          Results without an identified semester are excluded
+          from the chronological graph.
+        </p>
+      )}
     </section>
   );
 }
 
 export function AttendanceChart({ attendance }) {
-  const { total, present, absent, late, percent } = attendance;
-  const p = total ? present / total * 100 : 0;
-  const l = total ? late / total * 100 : 0;
-  const background = total
-    ? `conic-gradient(#059669 0% ${p}%, #f59e0b ${p}% ${p + l}%, #e11d48 ${p + l}% 100%)`
-    : "#e2e8f0";
+  const records = attendance.records ?? [];
+
+  const rows = records.map(record => {
+    const present = Number(record.present) || 0;
+    const late = Number(record.late) || 0;
+    const total = Number(record.total) || 0;
+    const absent = Math.max(0, total - present - late);
+
+    return {
+      id: record.id,
+      label: `${record.code ?? record.id} (${record.section ?? "-"})`,
+      present, late, absent, total,
+    };
+  });
+
+  const max = Math.max(1, ...rows.map(row => row.total));
+
   return (
     <section className={panel}>
-      <h3 className="text-lg font-bold text-slate-900">Attendance Overview</h3>
-      <p className="mt-1 text-sm text-slate-500">{total ? `${total} recorded sessions` : "No attendance recorded"}</p>
-      <div className="mt-5 flex flex-wrap items-center justify-center gap-6">
-        <div className="grid h-36 w-36 place-items-center rounded-full" style={{ background }}
-          role="img" aria-label={`Present ${present}, late ${late}, absent ${absent}`}>
-          <div className="grid h-28 w-28 place-content-center rounded-full bg-white text-center">
-            <strong className="text-2xl text-slate-900">{percent === null ? "—" : `${percent.toFixed(1)}%`}</strong>
-            <span className="text-xs text-slate-500">Present</span>
+      <h3 className="text-lg font-bold text-slate-900">
+        Attendance Overview
+      </h3>
+      <p className="text-sm text-slate-500">
+        Course-wise attendance summary
+      </p>
+
+      {!rows.some(row => row.total > 0) ? (
+        <p className="my-12 text-center text-sm text-slate-500">
+          No attendance recorded.
+        </p>
+      ) : (
+        <div className="mt-6 overflow-x-auto"
+  role="img"
+  aria-label={`Present ${attendance.present}, late ${attendance.late}, absent ${attendance.absent}`}>
+  <p className="mb-4 text-center text-xl font-bold text-slate-900">
+    {attendance.percent == null ? "N/A" : `${attendance.percent.toFixed(1)}%`}
+  </p>
+          <div className="flex items-end gap-5"
+            style={{ minWidth: Math.max(300, rows.length * 85) }}>
+            {rows.map(row => (
+              <div key={row.id} className="min-w-16 flex-1 text-center">
+                <div className="flex h-52 flex-col justify-end">
+                  <div className="mx-auto flex w-12 flex-col overflow-hidden rounded-t"
+                    style={{ height: `${row.total / max * 100}%` }}>
+                    {[
+                      ["Absent", row.absent, "bg-slate-700"],
+                      ["Late", row.late, "bg-amber-500"],
+                      ["Present", row.present, "bg-emerald-600"],
+                    ].map(([label, value, color]) =>
+                      value > 0 ? (
+                        <div key={label}
+                          title={`${label}: ${value}`}
+                          className={`${color} flex items-center justify-center text-xs font-bold text-white`}
+                          style={{ flex: value }}>
+                          {value}
+                        </div>
+                      ) : null
+                    )}
+                  </div>
+                </div>
+                <p className="border-t pt-3 text-xs font-semibold text-slate-700">
+                  {row.label}
+                </p>
+                <p className="text-xs text-slate-500">
+                  {row.total} classes
+                </p>
+              </div>
+            ))}
           </div>
         </div>
-        <div className="min-w-[120px] flex-1 space-y-3 text-sm">
-          {[
-            ["Present", present, "bg-emerald-600"],
-            ["Late", late, "bg-amber-500"],
-            ["Absent", absent, "bg-rose-600"],
-          ].map(([label, value, color]) => (
-            <div key={label} className="flex items-center gap-2">
-              <span className={`h-3 w-3 rounded-full ${color}`} />
-              <span className="text-slate-600">{label}</span>
-              <strong className="ml-auto text-slate-900">{value}</strong>
-            </div>
-          ))}
-        </div>
+      )}
+
+      <div className="mt-5 flex flex-wrap justify-center gap-4 text-sm">
+        <span className="text-emerald-700">
+          ● Present: {attendance.present}
+        </span>
+        <span className="text-slate-700">
+          ● Absent: {attendance.absent}
+        </span>
+        <span className="text-amber-700">
+          ● Late: {attendance.late}
+        </span>
       </div>
-      <p className="mt-4 text-xs text-slate-500">Late is recorded separately from present.</p>
     </section>
   );
 }
-
 function timeLabel(minutes) {
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 }

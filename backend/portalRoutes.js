@@ -397,19 +397,134 @@ function checkEditMode(mode, current) {
 }
 
 router.patch("/profiles/me", requireSession, mutation(async (connection, req) => {
-  requireCondition(["Student", "Faculty"].includes(req.user.role), "Permission denied.", 403);
-  const { table, key, role: type } = directories[req.user.role === "Student" ? "students" : "faculty"];
+  requireCondition(
+    ["Student", "Faculty"].includes(req.user.role),
+    "Permission denied.", 403
+  );
+
+  const isFaculty = req.user.role === "Faculty";
+
+  const { table, key, role: type } =
+    directories[isFaculty ? "faculty" : "students"];
+
   const body = req.body || {};
+
+  const allowed = {
+    email: "email",
+    phone: "phone",
+    ...(isFaculty ? {
+     emergencyContact: "emergency_contact",
+  dateOfBirth: "date_of_birth",
+  educationalQualification: "educational_qualification",
+  profilePicture: "profile_picture"
+    } : {})
+  };
+
   const fields = Object.keys(body);
-  requireCondition(fields.length && fields.every(field => ["email", "phone"].includes(field)),
-    "Only your email and phone can be changed here.");
-  const [profile] = await query(connection, `SELECT email, phone FROM ${table} WHERE ${key} = ? FOR UPDATE`, [req.user.id]);
+
+  requireCondition(
+    fields.length &&
+    fields.every(field => Object.hasOwn(allowed, field)),
+    "One or more profile fields cannot be changed."
+  );
+
+  const [profile] = await query(
+    connection,
+    `SELECT ${key} FROM ${table} WHERE ${key} = ? FOR UPDATE`,
+    [req.user.id]
+  );
+
   requireCondition(profile, "University profile not found.", 404);
-  const updated = { ...profile };
-  for (const field of fields) updated[field] = contact(body[field], field);
-  await query(connection, `UPDATE ${table} SET email = ?, phone = ? WHERE ${key} = ?`,
-    [updated.email, updated.phone, req.user.id]);
-  await audit(connection, req.user, { action: "Contact profile updated", type, id: req.user.id, newValue: fields });
+
+  const updates = [];
+  const values = [];
+
+  for (const field of fields) {
+    let value = body[field];
+    if (field === "profilePicture") {
+  requireCondition(
+    typeof value === "string",
+    "Invalid profile picture."
+  );
+
+  const match = value.match(
+    /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/
+  );
+
+  requireCondition(match, "Invalid image format.");
+
+  const image = Buffer.from(match[2], "base64");
+
+  requireCondition(
+    image.length > 0 &&
+    image.length <= 2 * 1024 * 1024 &&
+    image.toString("base64") === match[2],
+    "Invalid image or image exceeds 2 MB."
+  );
+
+  const mime = match[1];
+
+  const validSignature =
+    (mime === "image/jpeg" &&
+      image.subarray(0, 3).equals(Buffer.from([255, 216, 255]))) ||
+    (mime === "image/png" &&
+      image.subarray(0, 8).equals(
+        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+      )) ||
+    (mime === "image/webp" &&
+      image.toString("ascii", 0, 4) === "RIFF" &&
+      image.toString("ascii", 8, 12) === "WEBP");
+
+  requireCondition(validSignature, "Invalid image content.");
+
+  updates.push("profile_picture = ?");
+  values.push(image);
+
+  updates.push("profile_picture_mime = ?");
+  values.push(mime);
+
+  continue;
+}
+
+    if (["email", "phone"].includes(field)) {
+      value = contact(value, field);
+    } else if (field === "emergencyContact") {
+      value = contact(value, "phone");
+    } else if (field === "educationalQualification") {
+      value = text(value, 255, "Education", true) || null;
+    } else if (field === "dateOfBirth") {
+      if (value === "" || value === null) {
+        value = null;
+      } else {
+        const date = new Date(value);
+
+        requireCondition(
+          typeof value === "string" &&
+          /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+          !Number.isNaN(date.getTime()) &&
+          date.toISOString().slice(0, 10) === value &&
+          value <= new Date().toISOString().slice(0, 10),
+          "Enter a valid date of birth."
+        );
+      }
+    }
+
+    updates.push(`${allowed[field]} = ?`);
+    values.push(value);
+  }
+
+  await query(
+    connection,
+    `UPDATE ${table} SET ${updates.join(", ")} WHERE ${key} = ?`,
+    [...values, req.user.id]
+  );
+
+  await audit(connection, req.user, {
+    action: "Contact profile updated",
+    type,
+    id: req.user.id,
+    newValue: fields
+  });
 }));
 
 router.put("/admin/directory/:directory/:id", requireSession, mutation(async (connection, req) => {

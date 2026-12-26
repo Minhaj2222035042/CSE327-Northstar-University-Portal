@@ -32,7 +32,14 @@ export function dashboardSemester(current, choice, enrolled, grades, records, su
     ? all.filter(c => c.active !== false && c.semester === "Unspecified")
     : (term?.courses ?? []).filter(c => !isCurrent || c.active !== false);
   const ids = new Set(courses.map(c => c.id));
-  const attendance = attendanceTotals(records.filter(record => ids.has(record.id)));
+  const attendanceRecords = records.filter(
+    record => ids.has(record.id)
+  );
+
+  const attendance = {
+    ...attendanceTotals(attendanceRecords),
+    records: attendanceRecords,
+  };
   const terms = history.terms.filter(t => {
     const n = semesterOrder(t.semester);
     return cutoff === null ? t.semester === selected : n !== null && n <= cutoff;

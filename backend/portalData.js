@@ -1,5 +1,5 @@
 const { portalSchema } = require("./portalSchema");
-const { gradePoints, semesterHistory, studentAcademicSummaries } = require("./academicSummary");
+const { gradePoints, studentAcademicSummaries } = require("./academicSummary");
 const { scheduledMeetings } = require("./enrollmentRules");
 
 async function query(connection, sql, values = []) {
@@ -48,10 +48,19 @@ async function loadPortal(connection, user) {
   const students = await query(connection,
     "SELECT st.student_id AS id, st.full_name AS name, st.department" +
     (faculty ? "" : ", st.email, st.phone") + " FROM students st" + studentScope + " ORDER BY st.student_id", scoped);
-  const facultyRows = await query(connection,
+    const facultyRows = await query(connection,
     "SELECT faculty_id AS id, full_name AS name, department, designation" +
-    (student ? "" : ", email, phone") + " FROM faculty" +
-    (faculty ? " WHERE faculty_id = ?" : "") + " ORDER BY faculty_id", faculty ? [id] : []);
+    (student ? "" : ", email, phone") +
+    (faculty ? `, emergency_contact AS emergencyContact,
+      DATE_FORMAT(date_of_birth, '%Y-%m-%d') AS dateOfBirth,
+      educational_qualification AS educationalQualification,
+      CASE WHEN profile_picture IS NOT NULL
+        THEN CONCAT('data:', profile_picture_mime, ';base64,',
+          REPLACE(TO_BASE64(profile_picture), CHAR(10), ''))
+        ELSE NULL END AS profilePicture` : "") +
+    " FROM faculty" +
+    (faculty ? " WHERE faculty_id = ?" : "") +
+    " ORDER BY faculty_id", faculty ? [id] : []);
   if ((student && students[0]?.id !== id) || (faculty && facultyRows[0]?.id !== id)) {
     throw Object.assign(new Error("No matching university profile is linked to this account. Contact the portal administrator."), { status: 403 });
   }
@@ -130,8 +139,7 @@ async function loadPortal(connection, user) {
       : "") + " ORDER BY h.activity_id DESC LIMIT 500", faculty ? [id] : []);
 
   const enrolledIds = new Set(enrollments.map(row => row.sectionId));
-  return {
-    semesterHistory: student ? semesterHistory(catalogSections, enrollmentHistory, published, marks) : [],
+    return {
     roomSections: student ? catalogSections.filter(row => row.active).map(
       ({ id, code, title, section, room, classroom, roomChangedAt, schedule, facultyName, active }) =>
         ({ id, code, title, section, room, classroom, roomChangedAt, schedule, facultyName, active })) : undefined,

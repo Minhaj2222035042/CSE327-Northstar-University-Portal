@@ -81,6 +81,11 @@ CREATE TABLE IF NOT EXISTS faculty (
   phone VARCHAR(30),
   department VARCHAR(100),
   designation VARCHAR(100),
+    emergency_contact VARCHAR(30),
+  date_of_birth DATE,
+  educational_qualification VARCHAR(255),
+  profile_picture MEDIUMBLOB,
+  profile_picture_mime VARCHAR(50),
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

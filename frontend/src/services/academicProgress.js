@@ -102,22 +102,63 @@ export function attendanceTotals(records) {
 
 export function weeklyRoutine(sections) {
   const weekdays = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+  const dayMap = {
+    ST: ["sun", "tue"],
+    MW: ["mon", "wed"],
+    RA: ["thu", "sat"],
+  };
+
   const scheduled = [], unscheduled = [];
+
+  const toMinutes = (hour, minute, period) =>
+    (Number(hour) % 12 + (period.toUpperCase() === "PM" ? 12 : 0)) * 60
+    + Number(minute);
+
   for (const section of sections) {
-    const meetings = (section.meetings ?? []).filter(meeting => {
+    let meetings = (section.meetings ?? []).filter(meeting => {
       const start = numeric(meeting.start);
-      return weekdays.includes(String(meeting.day).toLowerCase()) && start !== null && start >= 0 && start < 1440;
+      return weekdays.includes(String(meeting.day).toLowerCase())
+        && start !== null && start >= 0 && start < 1440;
     });
+
+    if (!meetings.length) {
+    const match = String(section.schedule || section.time || "").match(
+  /\b(ST|MW|RA)\s+(\d{1,2}):(\d{2})\s*(AM|PM)\s*[-\u2013\u2014]\s*(\d{1,2}):(\d{2})\s*(AM|PM)/i
+);
+
+      if (match) {
+        meetings = dayMap[match[1].toUpperCase()].map(day => ({
+          day,
+          start: toMinutes(match[2], match[3], match[4]),
+          end: toMinutes(match[5], match[6], match[7]),
+        }));
+      }
+    }
+
     if (!meetings.length) {
       unscheduled.push(section);
       continue;
     }
+
     for (const meeting of meetings) {
-      const start = numeric(meeting.start), end = numeric(meeting.end);
-      scheduled.push({ section, day: String(meeting.day).toLowerCase(), start, end: end !== null && end > start && end <= 1440 ? end : null });
+      const start = numeric(meeting.start);
+      const end = numeric(meeting.end);
+
+      scheduled.push({
+        section,
+        day: String(meeting.day).toLowerCase(),
+        start,
+        end: end !== null && end > start && end <= 1440 ? end : null,
+      });
     }
   }
-  scheduled.sort((a, b) => weekdays.indexOf(a.day) - weekdays.indexOf(b.day) || a.start - b.start || a.section.code.localeCompare(b.section.code));
+
+  scheduled.sort((a, b) =>
+    weekdays.indexOf(a.day) - weekdays.indexOf(b.day)
+    || a.start - b.start
+    || a.section.code.localeCompare(b.section.code)
+  );
+
   return { scheduled, unscheduled };
 }
 

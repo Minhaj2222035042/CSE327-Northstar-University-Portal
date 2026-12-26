@@ -27,7 +27,7 @@ function logFailure(req, error, status) {
 }
 
 app.use(cors({ origin: frontendOrigin, credentials: true }));
-app.use(express.json());
+app.use(express.json({ limit: "4mb" }));
 app.use("/api", (req, res, next) => {
   if (!["GET", "HEAD", "OPTIONS"].includes(req.method) &&
       req.get("origin") && req.get("origin") !== frontendOrigin) {
