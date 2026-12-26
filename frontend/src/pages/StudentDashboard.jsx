@@ -9,10 +9,11 @@ import { getEnrolledSections, getStudentAttendance, getStudentGrades } from "../
 import { formatGpa, semesterName } from "../services/academicProgress.js";
 import { ProfileAvatar, GpaChart, AttendanceChart } from "./AcademicDashboardWidgets.jsx";
 
-const CURRENT_SEMESTER = semesterName(import.meta.env.VITE_CURRENT_SEMESTER || "Fall 2026");
+
 
 export default function StudentDashboard() {
   const { data, role, actor, selectedStudentId } = usePortal();
+  const CURRENT_SEMESTER = semesterName(data.currentTerm?.semester || import.meta.env.VITE_CURRENT_SEMESTER || "Fall 2026");
   const id = role === "Admin" ? selectedStudentId : actor.id;
   const student = data.students.find(s => s.id === id);
   const allCourses = getEnrolledSections(data, id).map(s => ({ ...s, name: s.title,

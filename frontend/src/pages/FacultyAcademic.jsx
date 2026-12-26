@@ -10,19 +10,21 @@ const field =
   "rounded-lg border border-slate-300 bg-white p-2 text-sm";
 
 const button =
-  "rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40";
+  "rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40";
 
-export default function FacultyAcademic({ page, facultyId }) {
+export default function FacultyAcademic({ page, facultyId, initialSection }) {
   const { data } = usePortal();
-  const sections = getAssignedSections(data, facultyId);
+  const term = data.currentTerm;
+  const maxDate = term?.endDate < localDate() ? term.endDate : localDate();
+  const sections = getAssignedSections(data, facultyId).filter(s => !term || !s.semester || s.semester === term.semester);
 
-  const [sectionId, setSectionId] = useState("");
-  const [date, setDate] = useState(localDate());
+  const [sectionId, setSectionId] = useState(initialSection);
+  const [date, setDate] = useState(maxDate);
 
   const section =
     sections.find(s => s.id === sectionId) || sections[0];
   const storedDates = data.attendance
-    .filter(session => session.sectionId === section?.id)
+    .filter(session => session.sectionId === section?.id && (!term || session.date >= term.startDate && session.date <= maxDate))
     .map(session => session.date)
     .sort((a, b) => b.localeCompare(a));
 
@@ -41,6 +43,15 @@ export default function FacultyAcademic({ page, facultyId }) {
       ) : (
         <>
           <section className={`${panel} flex flex-wrap gap-4`}>
+            <label className="grid gap-2 text-sm">Semester
+              <select className={field}><option>{term?.semester || "Current"}</option></select>
+            </label>
+            <label className="grid gap-2 text-sm">Course
+              <select className={field} value={section.code}
+                onChange={e => setSectionId(sections.find(s => s.code === e.target.value).id)}>
+                {[...new Set(sections.map(s => s.code))].map(code => <option key={code}>{code}</option>)}
+              </select>
+            </label>
             <label className="grid gap-2 text-sm">
               Assigned Section
               <select
@@ -48,7 +59,7 @@ export default function FacultyAcademic({ page, facultyId }) {
                 value={section.id}
                 onChange={e => setSectionId(e.target.value)}
               >
-                {sections.map(s => (
+                {sections.filter(s => s.code === section.code).map(s => (
                   <option key={s.id} value={s.id}>
                     {s.code} - Section {s.section}
                   </option>
@@ -56,14 +67,14 @@ export default function FacultyAcademic({ page, facultyId }) {
               </select>
             </label>
 
-            {page === "Record Attendance" && (
+            {page === "Attendance Management" && (
               <>
                 <label className="grid gap-2 text-sm">
                   Session Date
                   <input
                     className={field}
                     type="date"
-                    max={localDate()}
+                    min={term?.startDate} max={maxDate}
                     value={date}
                     onChange={e => setDate(e.target.value)}
                   />
@@ -98,7 +109,7 @@ export default function FacultyAcademic({ page, facultyId }) {
 function AcademicEditor({ page, facultyId, section, date }) {
   const { data, actor, commitChange, can } = usePortal();
 
-  const attendance = page === "Record Attendance";
+  const attendance = page === "Attendance Management";
   const [planned, setPlanned] = useState(section.plannedClasses ?? "");
 
   const previousAttendance = data.attendance.find(
@@ -116,7 +127,26 @@ function AcademicEditor({ page, facultyId, section, date }) {
   const [editedMarks, setMarks] = useState(null);
   const [editedGrades, setGrades] = useState(null);
   const marks = editedMarks ?? previousAttendance?.marks ?? {};
-  const grades = editedGrades ?? previousDraft?.grades ?? {};
+  const saved = data.assessments?.find(g => g.sectionId === section.id)?.results || {};
+  const policy = data.assessmentPolicy;
+  const [custom, setCustom] = useState(null);
+  const weights = custom ?? Object.values(saved)[0]?.weights ?? policy?.weights ?? [];
+  const scores = editedGrades ?? Object.fromEntries(section.students.map(({id}) =>
+    [id, saved[id]?.marks ?? weights.map(() => null)]));
+  const valid = n => Number.isFinite(n) && n >= 0 && n <= 100 && Number(n.toFixed(2)) === n;
+  const sum = values => values.reduce((acc, n) => acc + Math.round(n * 100), 0) / 100;
+  const weightOK = weights.every(valid) && sum(weights) === 100;
+  const invalid = section.students.some(({id}) => !scores[id] || scores[id].some((n,i) =>
+    n !== null && (!valid(n) || n > weights[i])));
+  const results = section.students.map(({id}) => {
+    const row = scores[id];
+    const complete = weightOK && row?.every((n,i) => (weights[i] === 0 && n === null) || (valid(n) && n <= weights[i]));
+    const total = complete ? sum(row.filter(n => n !== null)) : null;
+    const grade = published?.grades[id] ?? (complete ? policy.thresholds.find(([min]) => total >= min)[1] : null);
+    return {id, total, grade};
+  });
+  const preview = new Map(results.map(r => [r.id,r]));
+  const unmarked = section.students.filter(s => !marks[s.id]).length;
 
   const [query, setQuery] = useState("");
   const [message, setMessage] = useState("");
@@ -124,6 +154,8 @@ function AcademicEditor({ page, facultyId, section, date }) {
   const [pending, setPending] = useState(false);
 
   const locked = Boolean(published);
+  const invalidDate = !date || date > localDate() || (data.currentTerm &&
+    (date < data.currentTerm.startDate || date > data.currentTerm.endDate));
 
   const roster = section.students.filter(s =>
     `${s.id} ${s.name}`.toLowerCase()
@@ -144,7 +176,9 @@ function AcademicEditor({ page, facultyId, section, date }) {
   }
 
   async function save(publish = false) {
-    if (pending || (publish && !window.confirm("Publish and lock grades for this section?"))) return;
+    if (pending) return;
+    if (attendance && !window.confirm(`Save attendance for ${section.code} section ${section.section} on ${date}?`)) return;
+    if (publish && !window.confirm(`Publish and lock grades for ${section.code} section ${section.section}?`)) return;
     setPending(true);
     try {
       const action = attendance
@@ -156,7 +190,7 @@ function AcademicEditor({ page, facultyId, section, date }) {
       const path = `/sections/${encodeURIComponent(section.id)}`;
       await commitChange(
         `${path}/${attendance ? "attendance" : "grades"}`, "PUT",
-        attendance ? { facultyId, date, marks } : { facultyId, grades, publish }
+        attendance ? { facultyId, date, marks } : { facultyId, weights, marks: scores, publish }
       );
       if (attendance) setMarks(null);
       else setGrades(null);
@@ -169,42 +203,6 @@ function AcademicEditor({ page, facultyId, section, date }) {
     } finally {
       setPending(false);
     }
-  }
-
-  if (page === "Change History") {
-    const history = data.activityHistory.filter(h =>
-      h.targetId === section.id || h.section === section.id
-    );
-
-    return (
-      <section className={panel}>
-        <h3 className="text-lg font-bold">Change History</h3>
-
-        {!history.length && (
-          <p className="mt-4 text-slate-500">
-            No recorded changes.
-          </p>
-        )}
-
-        {history.map(h => (
-          <article key={h.id} className="border-b py-4">
-            <p className="font-semibold">{h.action || h.kind}</p>
-            <p className="text-sm text-slate-500">
-              {h.actorName || h.author} - {h.actorRole || h.source}
-            </p>
-            <p className="text-xs text-slate-500">
-              {new Date(h.timestamp || h.at).toLocaleString()}
-            </p>
-            {h.note && <p className="mt-2 text-sm">{h.note}</p>}
-            <pre className="mt-2 overflow-auto rounded bg-slate-50 p-3 text-xs">
-              {JSON.stringify(
-                h.newValue || h.changes || {}, null, 2
-              )}
-            </pre>
-          </article>
-        ))}
-      </section>
-    );
   }
 
   return (
@@ -247,117 +245,117 @@ function AcademicEditor({ page, facultyId, section, date }) {
         </p>
       )}
 
-      <div className="my-5 flex flex-wrap gap-3">
-        <input
-          className={field}
-          aria-label="Search students"
-          placeholder="Search student"
-          value={query}
-          onChange={e => setQuery(e.target.value)}
-        />
-
-        {attendance && (
-          <button
-            className={button}
-            disabled={locked}
-            onClick={() => setMarks(
-              Object.fromEntries(
-                section.students.map(s => [s.id, "Present"])
-              )
-            )}
-          >
-            Mark All Present
-          </button>
-        )}
-      </div>
-
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-slate-100">
-            <tr>
-              <th className="p-3">Student ID</th>
-              <th className="p-3">Name</th>
-              <th className="p-3">
-                {attendance ? "Attendance" : "Draft Grade"}
-              </th>
-              {!attendance && <th className="p-3">Published</th>}
-            </tr>
-          </thead>
-
-          <tbody>
-            {roster.map(s => (
-              <tr key={s.id} className="border-b">
-                <td className="p-3">{s.id}</td>
-                <td className="p-3">{s.name}</td>
-                <td className="p-3">
-                  {attendance ? (
-                    <select
-                      className={field}
-                      aria-label={`Attendance for ${s.id}`}
-                      disabled={locked}
-                      value={marks[s.id] || ""}
-                      onChange={e => setMarks({
-                        ...marks, [s.id]: e.target.value
-                      })}
-                    >
-                      <option value="">Unmarked</option>
-                      <option>Present</option>
-                      <option>Late</option>
-                      <option>Absent</option>
-                    </select>
-                  ) : (
-                    <select
-                      className={field}
-                      aria-label={`Grade for ${s.id}`}
-                      disabled={locked}
-                      value={grades[s.id] || ""}
-                      onChange={e => setGrades({
-                        ...grades, [s.id]: e.target.value
-                      })}
-                    >
-                      <option value="">Ungraded</option>
-                      {Object.keys(data.gradePoints ?? gradePoints).map(g => (
-                        <option key={g}>{g}</option>
-                      ))}
-                    </select>
-                  )}
-                </td>
-
-                {!attendance && (
-                  <td className="p-3">
-                    {published?.grades?.[s.id] || "-"}
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
+      <input className={field + " my-4 w-full max-w-sm"} aria-label="Search students"
+        placeholder="Search by student ID or name" value={query} onChange={e => setQuery(e.target.value)} />
+      {attendance ? <>
+        {invalidDate && <p className="mb-3 text-red-700">Choose a date within the semester, no later than today.</p>}
+        {!!unmarked && !locked && <p className="mb-3 text-slate-600">Mark every student before saving. Unmarked students stay unmarked.</p>}
+        <div className="mb-4 flex flex-wrap gap-4 font-semibold" aria-live="polite">
+          <span>Total Students {section.students.length}</span>
+          {statuses.map(([status,color]) => <span key={status} className={color}>{status} {section.students.filter(s => marks[s.id] === status).length}</span>)}
+          <span>Unmarked {unmarked}</span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button className={button} disabled={locked || pending} onClick={() =>
+            setMarks(Object.fromEntries(section.students.map(s => [s.id,"Present"])))}>Mark All Present</button>
+          <button className={button} disabled={locked || pending} onClick={() => setMarks({})}>Clear selections</button>
+          <button className={button} disabled={locked || pending} onClick={() => setMarks(null)}>Restore saved</button>
+        </div>
+      </> : <>
+        <fieldset disabled={locked || pending} className="flex flex-wrap gap-3">
+          <legend className="mb-2 font-semibold">Assessment weights (%) &middot; {sum(weights)} / 100</legend>
+          {components.map((name,i) => <label className="grid gap-1 text-sm" key={name}>{name}
+            <NumberField label={name + " weight"} value={weights[i]} max={100}
+              change={n => setCustom(weights.with(i,n))} />
+          </label>)}
+        </fieldset>
+        {!weightOK && <p className="text-red-700">Enter five weights totaling 100%.</p>}
+        {invalid && <p className="text-red-700">Check marks against their maximums or reload if the roster changed.</p>}
+        <p className="mt-2 text-sm">Enter points up to each weight. Blank weighted marks keep the result incomplete.</p>
+        {previousDraft && !Object.keys(saved).length && !locked &&
+          <p className="text-amber-800">Saving will replace the previous letter-only draft. Export it first to keep a copy.</p>}
+      </>}
+      <div className="my-4 overflow-x-auto">
+        <table className="w-full whitespace-nowrap text-left text-sm [&_td]:p-2 [&_th]:p-2">
+          <thead className="bg-slate-100"><tr><th>#</th><th>Student ID</th><th>Student Name</th>
+            {attendance ? <>{statuses.map(([name,color]) => <th key={name} className={color}>{name}</th>)}<th>Attendance %</th></> :
+              <>{components.map((name,i) => <th key={name}>{name} / {weights[i]}</th>)}<th>Total Marks</th><th>Letter Grade</th><th>Grade Point</th></>}
+          </tr></thead>
+          <tbody>{roster.map(({id,name},index) => {
+            const {total,grade} = preview.get(id);
+            return <tr key={id} className="border-b border-slate-100">
+              <td>{index+1}</td><td>{id}</td><td>{name}</td>
+              {attendance ? <>
+                {statuses.map(([status,color]) => <td key={status}>
+                  <input className={"size-5 accent-current " + color} type="radio" name={id} aria-label={status + " for " + id}
+                    checked={marks[id] === status} disabled={locked || pending}
+                    onChange={() => setMarks({...marks,[id]:status})}/>
+                </td>)}
+                <td>{percentage(data,section.id,id)}</td>
+              </> : <>
+                {components.map((component,i) => <td key={component}>
+                  <NumberField label={component + " for " + id} value={scores[id]?.[i]} max={weights[i]}
+                    disabled={locked || pending || !scores[id]} change={n => setGrades({...scores,[id]:scores[id].with(i,n)})}/>
+                </td>)}
+                <td>{total ?? "\u2014"}</td><td>{grade ?? "\u2014"}</td><td>{gradePoints[grade]?.toFixed(2) ?? "\u2014"}</td>
+              </>}
+            </tr>;
+          })}</tbody>
         </table>
+        {!roster.length && <p className="p-4">No matching students.</p>}
       </div>
-
-      {!roster.length && (
-        <p className="p-4 text-slate-500">No matching students.</p>
-      )}
-
+      {!attendance && <Distribution results={results} locked={locked}/>}
       <div className="mt-5 flex flex-wrap gap-3">
-        {!attendance && can("faculty.exportGrades") && <button className={button} onClick={exportGrades}>Export Saved Grades CSV</button>}
-        <button
-          className={button}
-          disabled={pending || locked}
-          onClick={() => save(false)}
-        >
-          {attendance ? "Save Attendance" : "Save Draft"}
+        {!attendance && can("faculty.exportGrades") && <button className={button} onClick={exportGrades}>Export Grades</button>}
+        <button className={button} onClick={() => save()}
+          disabled={locked || pending || !section.students.length || (attendance ? !!unmarked || invalidDate : invalid || !weightOK)}>
+          {pending ? "Saving..." : attendance ? "Save Attendance" : "Save Draft"}
         </button>
-
-        {!attendance && (
-          <button
-            className={button}
-            disabled={pending || locked}
-            onClick={() => save(true)}
-          >
-            Publish Grades
-          </button>
-        )}
+        {!attendance && <button className="rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+          disabled={locked || pending || invalid || !results.length || results.some(r => !r.grade)}
+          onClick={() => save(true)}>Publish Grades</button>}
       </div>
     </section>
   );
+}
+
+const statuses = [["Present","text-green-700"],["Absent","text-red-700"],["Late","text-orange-700"]];
+const components = ["Quiz","Assignment","Attendance","Midterm","Final Exam"];
+
+function NumberField({label,value,max,change,disabled}) {
+  return <input type="number" aria-label={label} min="0" max={max} step="0.01" disabled={disabled}
+    className={field + " w-20 invalid:border-red-600"} value={value ?? ""}
+    onChange={e => change(e.target.value === "" ? null : e.target.valueAsNumber)}/>;
+}
+
+function percentage(data,sectionId,id) {
+  const term = data.currentTerm;
+  const sessions = data.attendance.filter(a => a.sectionId === sectionId && a.marks[id] &&
+    (!term || a.date >= term.startDate && a.date <= term.endDate));
+  return sessions.length ? (100 * sessions.filter(a => a.marks[id] !== "Absent").length / sessions.length).toFixed(1)+"%" : "\u2014";
+}
+
+function Distribution({results,locked}) {
+  const graded = results.filter(r => r.grade);
+  const totals = graded.map(r => r.total).filter(Number.isFinite);
+  const failed = graded.filter(r => r.grade === "F").length;
+  return <section className="rounded-xl bg-slate-50 p-4 text-sm">
+    <h3 className="font-bold">{locked ? "Published results" : "Grade preview"} &middot; {graded.length} of {results.length} graded</h3>
+    <div className="my-3 flex flex-wrap gap-4">
+      {!!totals.length && <>
+        <span>Class average {(totals.reduce((a,b) => a+b,0)/totals.length).toFixed(2)}</span>
+        <span>Highest {Math.max(...totals)}</span><span>Lowest {Math.min(...totals)}</span>
+      </>}
+      {!!graded.length && <><span>Pass {(100-100*failed/graded.length).toFixed(1)}%</span>
+        <span>Fail {(100*failed/graded.length).toFixed(1)}%</span></>}
+    </div>
+    <div aria-label="Grade distribution" className="grid gap-2 sm:grid-cols-2">
+      {Object.keys(gradePoints).map(letter => {
+        const count = graded.filter(r => r.grade === letter).length;
+        return <div key={letter} className="flex items-center gap-2"><span className="w-6">{letter}</span>
+          <div className="flex-1 rounded bg-slate-200"><div className="h-2 rounded bg-cyan-700"
+            style={{width: 100*count/(graded.length || 1)+"%"}}/></div>{count}</div>;
+      })}
+    </div>
+  </section>;
 }

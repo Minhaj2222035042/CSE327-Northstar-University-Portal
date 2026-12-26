@@ -1,3 +1,4 @@
+import { localDate } from "../services/academicPolicy.js";
 import SemesterSelector from "./SemesterSelector.jsx";
 import { Room, Upcoming } from "./Rooms";
 import { ProfileAvatar, WeeklyRoutine } from "./AcademicDashboardWidgets.jsx";
@@ -12,19 +13,9 @@ import {
 const panel =
   "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
 
-const CURRENT_SEMESTER =
-  import.meta.env.VITE_CURRENT_SEMESTER || "Fall 2026";
-
-const DEFAULT_SEMESTERS = [
-  "Fall 2026",
-  "Summer 2026",
-  "Spring 2026",
-  "Fall 2025",
-];
-
-export default function FacultyOverview({ page, facultyId }) {
-  const { data } = usePortal();
-
+export default function FacultyOverview({ page, facultyId, openSection }) {
+  const { data, role } = usePortal();
+  const CURRENT_SEMESTER = data.currentTerm?.semester || import.meta.env.VITE_CURRENT_SEMESTER || "Current";
   const faculty = getFacultyProfile(data, facultyId);
 
   const [semester, setSemester] = useState(CURRENT_SEMESTER);
@@ -34,7 +25,7 @@ export default function FacultyOverview({ page, facultyId }) {
   const [building, setBuilding] = useState("");
   const [floor, setFloor] = useState("");
 
-  const isMergedPage = page === "Assigned Courses & Sections";
+  const isMergedPage = page === "My Courses";
 
   const isCurrentSemester = semester === CURRENT_SEMESTER;
 
@@ -47,7 +38,6 @@ export default function FacultyOverview({ page, facultyId }) {
   const semesters = [
     ...new Set([
       CURRENT_SEMESTER,
-      ...DEFAULT_SEMESTERS,
       ...facultySections
         .map(section => section.semester)
         .filter(Boolean),
@@ -122,6 +112,21 @@ export default function FacultyOverview({ page, facultyId }) {
       grade => grade.sectionId === section.id
     )
   ).length;
+
+  const today = localDate();
+  const weekday = ["sun","mon","tue","wed","thu","fri","sat"][new Date(today).getUTCDay()];
+  const term = data.currentTerm;
+  const classes = term && (today < term.startDate || today > term.endDate) ? [] :
+    sections.filter(s => s.meetings?.some(m => m.day === weekday));
+  const pending = section => section.students.length && !data.publishedGrades.some(g => g.sectionId === section.id);
+  const stats = [
+    ["Total Assigned Courses", totalCourses],
+    ["Total Assigned Sections", sections.length],
+    ["Total Enrolled Students", new Set(sections.flatMap(s => s.students.map(student => student.id))).size],
+    ["Today's Classes", classes.length],
+    ["Pending Attendance", classes.filter(s => pending(s) && !data.attendance.some(a => a.sectionId === s.id && a.date === today)).length],
+    ["Pending Grade Submissions", sections.filter(pending).length],
+  ];
 
   function handleSemesterChange(nextSemester) {
     setSemester(nextSemester);
@@ -202,7 +207,7 @@ export default function FacultyOverview({ page, facultyId }) {
 
         </div>
 
-        <SemesterSelector semesters={semesters} value={semester} current={CURRENT_SEMESTER} onChange={handleSemesterChange} />
+        {page === "Semester History" && <SemesterSelector semesters={semesters} value={semester} current={CURRENT_SEMESTER} onChange={handleSemesterChange} />}
 
         {!isCurrentSemester && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
@@ -234,14 +239,9 @@ export default function FacultyOverview({ page, facultyId }) {
       )}
 
       {/* Semester Statistics */}
-      <section className={page === "Dashboard" ? "grid gap-4 sm:grid-cols-2 xl:grid-cols-4" : "grid gap-4 sm:grid-cols-2"}>
+      <section className={page === "Dashboard" ? "grid gap-4 sm:grid-cols-2 xl:grid-cols-3" : "grid gap-4 sm:grid-cols-2"}>
 
-        {[
-          ...((isMergedPage || page === "Dashboard") ? [["Assigned Courses", totalCourses]] : []),
-          ["Assigned Sections", sections.length],
-          ["Total Enrollments", totalEnrollments],
-          ...(page === "Dashboard" ? [["Unique Students", new Set(sections.flatMap(section => section.students.map(student => student.id))).size]] : []),
-        ].map(([label, value]) => (
+        {(page === "Dashboard" ? stats : [["Assigned Sections", sections.length], ["Total Enrollments", totalEnrollments]]).map(([label, value]) => (
           <div key={label} className={panel}>
 
             <p className="text-sm text-slate-500">
@@ -261,7 +261,7 @@ export default function FacultyOverview({ page, facultyId }) {
 
       </section>
 
-      {page === "Dashboard" && <WeeklyRoutine sections={sections} semester={semester} />}
+      {page === "Class Routine" && <WeeklyRoutine sections={sections} semester={semester} />}
 
       {/* Semester History Summary */}
       {page === "Semester History" && (
@@ -375,7 +375,7 @@ export default function FacultyOverview({ page, facultyId }) {
         </section>
       )}
 
-      {/* Empty Semester State */}
+      {page === "Dashboard" && <h2 className="text-xl font-bold">My Courses</h2>}
       {!sections.length ? (
 
         <section className={`${panel} py-12 text-center`}>
@@ -578,6 +578,19 @@ export default function FacultyOverview({ page, facultyId }) {
 
               </div>
 
+              {page === "Semester History" && data.publishedGrades.filter(g => g.sectionId === section.id).map(g =>
+                <details className="mt-4" key={section.id}>
+                  <summary className="cursor-pointer font-semibold text-cyan-800">Published results</summary>
+                  {Object.entries(g.grades).map(([id,grade]) => <p key={id} className="mt-2 text-sm">
+                    {id} &middot; {section.students.find(s => s.id === id)?.name} &middot; {grade}
+                  </p>)}
+                </details>)}
+              {isCurrentSemester && <div className="mt-4 flex flex-wrap gap-2">
+                {[["Take Attendance","Attendance Management"],["Manage Grades","Grade Management"],
+                  ...(role === "Admin" ? [] : [["Upload Study Materials","Study Materials"]])].map(([label,target]) =>
+                  <button key={target} className="rounded-lg bg-cyan-800 px-3 py-2 text-sm font-semibold text-white hover:bg-cyan-900"
+                    onClick={() => openSection(target, section.id)}>{label}</button>)}
+              </div>}
             </article>
 
           ))}

@@ -18,7 +18,7 @@ export default function StudentAttendance({ liveRecords = [] }) {
 
   const overallPercentage =
     totalClasses > 0
-      ? ((totalPresent / totalClasses) * 100).toFixed(1)
+      ? (((totalPresent + totalLate) / totalClasses) * 100).toFixed(1)
       : "0.0";
 
   return (
@@ -79,7 +79,7 @@ export default function StudentAttendance({ liveRecords = [] }) {
         </h3>
 
         <p className="mt-1 text-sm text-slate-500">
-          Recorded sessions. Late is counted separately.
+          Recorded sessions. Late counts toward attendance.
         </p>
 
         {totalClasses === 0 && <p className="mt-4 text-sm text-slate-500">No attendance has been recorded yet.</p>}
@@ -87,7 +87,7 @@ export default function StudentAttendance({ liveRecords = [] }) {
           {attendanceRecords.map((course) => {
             const percentage =
               course.total > 0
-                ? (course.present / course.total) * 100
+                ? ((course.present + course.late) / course.total) * 100
                 : 0;
 
             const absent = course.total - course.present - (course.late || 0);
@@ -185,7 +185,7 @@ export default function StudentAttendance({ liveRecords = [] }) {
 
         <p className="mt-2 text-sm text-cyan-800">
           Attendance percentage is calculated as:
-          (Present / Total Classes) × 100.
+          ((Present + Late) / Total Classes) × 100.
 
         </p>
       </section>

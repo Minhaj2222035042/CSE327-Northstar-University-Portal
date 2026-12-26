@@ -84,24 +84,30 @@ test("Faculty saves attendance and publishes a previously private grade draft", 
     const student = await studentContext.newPage();
     await openRole(student, "Student");
     await openRole(page, "Faculty");
-    await nav(page, "Faculty", "Record Attendance").click();
+    await nav(page, "Faculty", "Attendance Management").click();
+    await page.getByLabel("Course", {exact:true}).selectOption("NSP202");
     await page.getByLabel("Assigned Section").selectOption("NSP2-DRAFT");
-    await page.getByLabel("Recorded Session").selectOption("2025-01-15");
-    await expect(page.getByLabel("Attendance for " + credentials("Student").id)).toHaveValue("Present");
+    await page.getByLabel("Recorded Session").selectOption("2026-09-10");
+    await expect(page.getByLabel("Present for " + credentials("Student").id)).toBeChecked();
     await page.getByRole("button", { name: "Mark All Present" }).click();
-    await page.getByLabel("Attendance for " + credentials("Student").id).selectOption("Late");
+    await page.getByLabel("Late for " + credentials("Student").id).check();
+    page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Save Attendance" }).click();
     await expect(page.getByRole("status")).toContainText("Attendance saved");
     await student.reload();
     await nav(student, "Student", "Attendance").click();
     await main(student).getByText("Session history", { exact: true }).click();
-    await expect(main(student).getByRole("listitem").filter({ hasText: "2025-01-15" })).toContainText("Late");
-    await expect(main(student).getByText("0.0%", { exact: true }).first()).toBeVisible();
+    await expect(main(student).getByRole("listitem").filter({ hasText: "2026-09-10" })).toContainText("Late");
+    await expect(main(student).getByText("100.0%", { exact: true }).first()).toBeVisible();
 
-    await nav(page, "Faculty", "Grade Entry").click();
+    await nav(page, "Faculty", "Grade Management").click();
+    await page.getByLabel("Course", {exact:true}).selectOption("NSP202");
     await page.getByLabel("Assigned Section").selectOption("NSP2-DRAFT");
-    await page.getByLabel("Grade for " + credentials("Student").id).selectOption("A");
-    await page.getByLabel("Grade for NSP2-STUDENT").selectOption("B");
+    for (const [id,final] of [[credentials("Student").id,33],["NSP2-STUDENT",23]]) {
+      for (const [label,mark] of [["Quiz",15],["Assignment",10],["Attendance",5],["Midterm",30],["Final Exam",final]]) {
+        await page.getByLabel(label+" for "+id).fill(String(mark));
+      }
+    }
     await page.getByRole("button", { name: "Save Draft" }).click();
     await expect(page.getByRole("status")).toContainText("Grade draft saved");
     await nav(student, "Student", "Grade Sheet").click();

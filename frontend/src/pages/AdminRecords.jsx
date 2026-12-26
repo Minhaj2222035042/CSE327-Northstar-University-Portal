@@ -1,3 +1,4 @@
+import PersonOverview from "./AdminOverview";
 import { useState } from "react";
 import { usePortal } from "../context/usePortal.js";
 
@@ -32,12 +33,15 @@ const directoryFields = [
   ["email", "Email", "email"], ["phone", "Phone", "tel"], ["department", "Department"],
 ];
 
-export default function AdminRecords({ tab, apply, pending }) {
+export default function AdminRecords({ tab, apply, pending, go }) {
   const { data } = usePortal();
   const [values, setValues] = useState({});
   const [reviewId, setReviewId] = useState("");
   const [review, setReview] = useState({});
   const [editing, setEditing] = useState(false);
+  const [person, open] = useState("");
+  const [department, filterDepartment] = useState("");
+  const [account, filterAccount] = useState("");
   const [search, setSearch] = useState("");
   const [enrollmentStatus, setEnrollmentStatus] = useState("All");
   const change = (key, value) => setValues(current => ({ ...current, [key]: value }));
@@ -45,6 +49,8 @@ export default function AdminRecords({ tab, apply, pending }) {
     .map(item => ({ id: item.id, name: `${item.code} / ${item.section}` }));
   const facultyTab = tab === "Faculty";
   const directory = facultyTab ? "faculty" : "students";
+
+  if (person) return <PersonOverview key={person} directory={directory} id={person} back={()=>open("")}/>;
 
   function editRecord(item) {
     setValues(item);
@@ -126,10 +132,16 @@ export default function AdminRecords({ tab, apply, pending }) {
     });
   } else {
     const descriptors = facultyTab ? [...directoryFields, ["designation", "Designation"]] : directoryFields;
-    fields = <Fields fields={descriptors} values={values} change={change} lockedKey={editing ? "id" : undefined} />;
-    rows = data[directory].map(item => [
+    fields = <><Fields fields={descriptors} values={values} change={change} lockedKey={editing ? "id" : undefined} />
+      {(!editing || values.accountActive===null) && <label className="grid gap-1 text-sm font-medium">
+        Initial password (optional for profile only)
+        <input className={field} type="password" autoComplete="new-password" minLength={10} maxLength={256}
+          value={values.initialPassword || ""} onChange={e=>change("initialPassword",e.target.value)}/>
+      </label>}</>;
+    rows = data[directory].filter(item=>
+      (!department || item.department===department) && (!account || String(item.accountActive)===account)).map(item => [
       item.id, `${item.name} (${item.id})`,
-      [item.department, item.accountActive === null ? "No sign-in account" : item.accountActive ? "Account active" : "Account inactive"].filter(Boolean).join(" · "),
+      [item.email, item.department, item.accountActive === null ? "No sign-in account" : item.accountActive ? "Account active" : "Account inactive"].filter(Boolean).join(" · "),
       () => editRecord(item), "Edit",
       item.accountActive !== null && (
         <button className={field} type="button" disabled={pending} onClick={() =>
@@ -163,6 +175,18 @@ export default function AdminRecords({ tab, apply, pending }) {
         <div className="mb-4 flex flex-wrap gap-3">
           <input aria-label={`Search ${tab.toLowerCase()}`} placeholder={`Search ${tab.toLowerCase()}`} className={field}
             value={search} onChange={event => setSearch(event.target.value)} />
+          {(facultyTab || tab==="Students") && <>
+            <select className={field} aria-label="Filter department" value={department} onChange={e=>filterDepartment(e.target.value)}>
+              <option value="">All departments</option>
+              {[...new Set(data[directory].map(p=>p.department).filter(Boolean))].sort().map(d=><option key={d}>{d}</option>)}
+            </select>
+            <select className={field} aria-label="Account status" value={account} onChange={e=>filterAccount(e.target.value)}>
+              <option value="">All accounts</option><option value="true">Active</option><option value="false">Inactive</option>
+              <option value="null">No account</option>
+            </select>
+            <button className={field} onClick={()=>go(facultyTab?"Faculty Assignment":"Enrollments")}>
+              {facultyTab?"Assign courses and sections":"Manage enrollments"}</button>
+          </>}
           {tab === "Enrollments" && (
             <select aria-label="Enrollment status" className={field} value={enrollmentStatus} onChange={event => setEnrollmentStatus(event.target.value)}>
               <option>All</option><option>Enrolled</option><option>Dropped</option>
@@ -180,6 +204,8 @@ export default function AdminRecords({ tab, apply, pending }) {
                 <div className="flex flex-wrap gap-2">
                   {edit && <button type="button" className={field} disabled={pending} onClick={edit}>{label || "Edit"}</button>}
                   {extra}
+                  {(facultyTab || tab==="Students") && <button className={button} onClick={()=>open(id)}>
+                    View {facultyTab?"Faculty":"Student"} Dashboard</button>}
                 </div>
               </li>
             ))}

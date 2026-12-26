@@ -1,3 +1,6 @@
+import { request } from "./services/authService";
+import PasswordForm from "./pages/PasswordForm";
+import FacultyPaymentHistory from "./pages/FacultyPaymentHistory";
 import { useAuth } from "./hooks/useAuth.js";
 import { Component, useState } from "react";
 import { usePortal } from "./context/usePortal.js";
@@ -46,17 +49,9 @@ const studentMenu = [
 
 // Faculty navigation menu
 const facultyMenu = [
-  "Dashboard",
-  "Profile",
-  "Assigned Courses & Sections",
-
-  "Campus Room Finder",
-  "Student Roster",
-  "Study Materials",
-  "Record Attendance",
-  "Grade Entry",
-  "Semester History",
-  "Change History",
+  "Dashboard", "My Courses", "Class Routine", "Attendance Management",
+  "Grade Management", "Study Materials", "Semester History", "Payments", "Profile",
+  "Student Roster", "Campus Room Finder",
 ].map(label => ({
   icon: "FC",
   label,
@@ -255,6 +250,8 @@ export function PortalApp() {
     selectFaculty,
   } = usePortal();
 
+  const [historyRole, setHistoryRole] = useState("");
+  const [initialSection, setInitialSection] = useState("");
   const [activePage, setActivePage] = useState(
     () => role === "Admin"
       ? "Admin Workspace"
@@ -273,7 +270,7 @@ export function PortalApp() {
       isAdmin &&
       activePage === "Activity History"
     ) {
-      return <CentralActivityHistory />;
+      return <CentralActivityHistory initialRole={historyRole} />;
     }
 
     // Admin workspace
@@ -281,7 +278,7 @@ export function PortalApp() {
       isAdmin &&
       activePage === "Admin Workspace"
     ) {
-      return <AdminPortal />;
+      return <AdminPortal history={role=>{setHistoryRole(role);setActivePage("Activity History");}} />;
     }
 
     if (isAdmin && activePage === "Student: Course Advisor") {
@@ -307,36 +304,38 @@ export function PortalApp() {
     // FACULTY PORTAL
     // =====================================
 
-    if (page === "Study Materials") return <StudyMaterials faculty={isFacultyPage} />;
+    if (page === "Study Materials") return <StudyMaterials initialSection={initialSection} faculty={isFacultyPage} />;
     if (page === "Campus Room Finder") {
       return <Finder title={page} facultyId={isFacultyPage ? selectedFacultyId : undefined} />;
     }
     if (isFacultyPage) {
 
+      if (page === "Payments") return <FacultyPaymentHistory
+        facultyName={data.faculty.find(f => f.id === selectedFacultyId)?.name}
+        payments={data.facultyPayments.filter(p => p.facultyId === selectedFacultyId)} />;
       // Updated Faculty Profile
       if (page === "Profile") {
         return (
-          <FacultyProfile
+          <><FacultyProfile
             key={selectedFacultyId}
             profile={data.faculty.find(
               item => item.id === selectedFacultyId
             )}
-          />
+          />{!isAdmin && <PasswordForm/>}</>
         );
       }
 
       // Faculty academic activities
       if (
         [
-          "Record Attendance",
-          "Grade Entry",
-          "Change History",
+          "Attendance Management",
+          "Grade Management",
         ].includes(page)
       ) {
         const facultyId = selectedFacultyId;
 
         return (
-          <FacultyAcademic
+          <FacultyAcademic initialSection={initialSection}
             key={`${facultyId}:${page}`}
             page={page}
             facultyId={facultyId}
@@ -348,7 +347,7 @@ export function PortalApp() {
       if (
         [
           "Dashboard",
-          "Assigned Courses & Sections",
+          "My Courses", "Class Routine",
           "Semester History",
           "Student Roster",
         ].includes(page)
@@ -357,6 +356,10 @@ export function PortalApp() {
 
         return (
           <FacultyOverview
+            openSection={(target, id) => {
+              setInitialSection(id);
+              setActivePage((isAdmin ? "Faculty: " : "") + target);
+            }}
             key={`${facultyId}:${page}`}
             page={page}
             facultyId={facultyId}
@@ -380,11 +383,11 @@ export function PortalApp() {
 
       case "Profile":
         return (
-          <PortalProfile
+          <><PortalProfile
             profile={data.students.find(
               item => item.id === selectedStudentId
             )}
-          />
+          />{!isAdmin && <PasswordForm/>}</>
         );
 
       case "Course Catalog":
@@ -487,6 +490,13 @@ export function PortalApp() {
                   : undefined
               }
               onClick={() => {
+                if (role==="Student" && activePage!==item.label &&
+                  ["Attendance","Grade Sheet","Semester History","Class Schedule"].includes(item.label)) {
+                  void request("/student/views",{method:"POST",body:JSON.stringify({page:item.label})})
+                    .catch(()=>console.warn("Activity could not be recorded."));
+                }
+                setHistoryRole("");
+                setInitialSection("");
                 setActivePage(item.label);
                 setSidebarOpen(false);
 
@@ -517,6 +527,8 @@ export function PortalApp() {
 
           ))}
 
+          {role === "Faculty" && <button type="button" onClick={signOut}
+            className="w-full rounded-lg px-4 py-3 text-left font-semibold text-white hover:bg-slate-800">Logout</button>}
         </nav>
 
         {/* Sidebar footer */}
@@ -597,13 +609,13 @@ export function PortalApp() {
             </div>
 
             {/* Logout button */}
-            <button
+            {role !== "Faculty" && <button
               type="button"
               onClick={signOut}
               className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
             >
               Logout
-            </button>
+            </button>}
 
             {/* User avatar */}
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-cyan-100 font-bold text-cyan-700">

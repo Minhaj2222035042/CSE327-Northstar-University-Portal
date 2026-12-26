@@ -84,7 +84,7 @@ export function AttendanceChart({ attendance }) {
           role="img" aria-label={`Present ${present}, late ${late}, absent ${absent}`}>
           <div className="grid h-28 w-28 place-content-center rounded-full bg-white text-center">
             <strong className="text-2xl text-slate-900">{percent === null ? "—" : `${percent.toFixed(1)}%`}</strong>
-            <span className="text-xs text-slate-500">Present</span>
+            <span className="text-xs text-slate-500">Attended</span>
           </div>
         </div>
         <div className="min-w-[120px] flex-1 space-y-3 text-sm">

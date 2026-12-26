@@ -33,7 +33,7 @@ export default function Home({ navigation }) {
           <Metric label="CGPA" value={academic?.cgpa?.toFixed(2) ?? 'Unavailable'} />
           <Metric label="Semester GPA" value={termGpa?.toFixed(2) ?? 'Unavailable'} />
           <Metric label="Completed credits" value={academic?.completedCredits ?? 'Unavailable'} />
-          <Metric label="Attendance" value={attendancePercent(attendance.reduce((sum, row) => sum + row.present, 0),
+          <Metric label="Attendance" value={attendancePercent(attendance.reduce((sum, row) => sum + row.present + row.late, 0),
             attendance.reduce((sum, row) => sum + row.sessions.length, 0))} />
         </View>
       </Card>

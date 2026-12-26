@@ -97,7 +97,7 @@ export function attendanceTotals(records) {
   const total = records.reduce((sum, record) => sum + (record.total || 0), 0);
   const present = records.reduce((sum, record) => sum + (record.present || 0), 0);
   const late = records.reduce((sum, record) => sum + (record.late || 0), 0);
-  return { total, present, late, absent: Math.max(0, total - present - late), percent: total ? 100 * present / total : null };
+  return { total, present, late, absent: Math.max(0, total - present - late), percent: total ? 100 * (present + late) / total : null };
 }
 
 export function weeklyRoutine(sections) {

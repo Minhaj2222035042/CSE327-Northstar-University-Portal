@@ -25,8 +25,13 @@ export function useResource(path, key) {
   }, [api, path, key]);
   useFocusEffect(useCallback(() => {
     void refresh();
-    return () => request.current?.abort();
-  }, [refresh]));
+    const timer = ['/portal', '/student/ai/analysis'].includes(path)
+      ? setInterval(refresh, 30000) : null;
+    return () => {
+      clearInterval(timer);
+      request.current?.abort();
+    };
+  }, [refresh, path]));
   return { data, busy, error, refresh };
 }
 

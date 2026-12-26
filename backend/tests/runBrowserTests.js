@@ -43,6 +43,10 @@ async function ready(server, url, valid = () => true) {
 
 withFixture(async connection => {
   const accounts = await seedDemoAccounts(connection, { phase2: true });
+  const [[term]] = await connection.query("SELECT semester,start_date FROM academic_terms WHERE term_status='Current'");
+  await connection.execute("UPDATE sections SET semester=? WHERE section_id IN ('NSP2-DRAFT','NSP2-PUBLISHED')", [term.semester]);
+  await connection.execute("UPDATE published_grades SET semester=? WHERE section_id='NSP2-PUBLISHED'", [term.semester]);
+  await connection.execute("UPDATE attendance_sessions SET session_date=? WHERE section_id='NSP2-DRAFT'", [term.start_date]);
   const port = await availablePort();
   const api = "http://localhost:" + port;
   const express = start(backend, ["server.js"], {

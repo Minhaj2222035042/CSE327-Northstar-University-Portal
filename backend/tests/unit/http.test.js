@@ -76,6 +76,11 @@ test("password verification issues a hashed session and serializes only public a
     beginTransaction: async () => {},
     execute: async (sql, values) => {
       if (sql.includes("FOR UPDATE")) return [[{ user_id: id }]];
+      if (sql.includes("INSERT INTO activity_history")) {
+        assert.deepEqual(values.slice(0,5),["Admin",id,user.name,null,"Successful login"]);
+        assert.doesNotMatch(JSON.stringify(values),/password|token|salt|hash/i);
+        return [{}];
+      }
       saved = values;
     },
     commit: async () => {},
@@ -145,3 +150,18 @@ test("fixture guard rejects development before querying its fixture marker", asy
   assert.deepEqual(queries, ["SELECT DATABASE() AS name"]);
 });
 
+
+test("student and faculty sessions cannot open administrative reports",async t=>{
+  let role="Student";
+  t.mock.method(db,"execute",async sql=>{
+    assert.match(sql,/portal_sessions/);
+    return [[{role,id:"QA",name:"QA User"}]];
+  });
+  const headers={Cookie:"northstar_session="+"a".repeat(64)};
+  for(role of ["Student","Faculty"]) {
+    for(const path of ["dashboard","students","faculty","students/QA/overview","faculty/QA/overview",
+      "activities","activities/summary","activities/1"]) {
+      assert.equal((await request("/api/admin/"+path,{headers})).status,403);
+    }
+  }
+});

@@ -83,7 +83,7 @@ test("missing course-grade records prevent inventing historical CGPA", () => {
 
 test("attendance keeps late distinct and empty results unavailable", () => {
   assert.deepEqual(attendanceTotals([{ total: 8, present: 5, late: 2 }]), {
-    total: 8, present: 5, late: 2, absent: 1, percent: 62.5,
+    total: 8, present: 5, late: 2, absent: 1, percent: 87.5,
   });
   assert.equal(attendanceTotals([]).percent, null);
 });

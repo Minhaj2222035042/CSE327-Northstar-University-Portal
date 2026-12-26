@@ -22,7 +22,7 @@ export function Attendance() {
     {resource.data && !rows.length && <Message text="No registered courses have attendance to display." />}
     {rows.map(({ section, sessions, present, late, absent }) => <Card key={section.id}>
       <Text accessibilityRole="header" style={styles.heading}>{section.code} · {section.title}</Text>
-      <AttendanceProgress present={present} total={sessions.length} />
+      <AttendanceProgress present={present + late} total={sessions.length} />
       <Text style={styles.body}>{sessions.length} classes · {present} present · {late} late · {absent} missed</Text>
       {sessions.map((meeting, index) => <Text key={`${meeting.date}:${index}`} style={styles.body}>
         {meeting.date} · {meeting.status}

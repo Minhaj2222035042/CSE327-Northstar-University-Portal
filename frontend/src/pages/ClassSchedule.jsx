@@ -33,8 +33,9 @@ export default function ClassSchedule() {
     Sat: "Saturday",
   };
 
-  const sampleClasses = data.sections
-    .filter(s => enrolledIds.has(s.id) && s.active !== false)
+  const classes = data.sections
+    .filter(s => enrolledIds.has(s.id) && s.active !== false &&
+      (!data.currentTerm || !s.semester || s.semester === data.currentTerm.semester))
     .map(section => {
       const schedule = String(section.schedule || "");
       const days = Array.isArray(section.days)
@@ -54,11 +55,11 @@ export default function ClassSchedule() {
         color: "bg-cyan-50 border-cyan-200 text-cyan-900",
       };
     });
-  const displayDays = [...weekdays, ...["Friday", "Saturday"].filter(day => sampleClasses.some(course => course.days.includes(day)))];
-  const unscheduled = sampleClasses.filter(course => course.days.length === 0);
-  const terms = [...new Set(sampleClasses.map(section => section.semester).filter(Boolean))];
-  const semester = terms.length ? terms.join(", ") : "Unspecified";
-  const totalSessions = sampleClasses.reduce(
+  const displayDays = [...weekdays, ...["Friday", "Saturday"].filter(day => classes.some(course => course.days.includes(day)))];
+  const unscheduled = classes.filter(course => course.days.length === 0);
+  const terms = [...new Set(classes.map(section => section.semester).filter(Boolean))];
+  const semester = data.currentTerm?.semester || (terms.length ? terms.join(", ") : "Unspecified");
+  const totalSessions = classes.reduce(
     (total, course) => total + course.days.length,
     0
   );
@@ -74,7 +75,7 @@ export default function ClassSchedule() {
       "Faculty",
     ];
 
-    const rows = sampleClasses.map((course) => [
+    const rows = classes.map((course) => [
       course.code,
       course.title,
       course.section,
@@ -138,7 +139,7 @@ export default function ClassSchedule() {
         {[
           {
             label: "Total Courses",
-            value: sampleClasses.length,
+            value: classes.length,
           },
           {
             label: "Weekly Sessions",
@@ -175,7 +176,7 @@ export default function ClassSchedule() {
 
         <div className="grid gap-4 lg:grid-cols-5">
           {displayDays.map((day) => {
-            const dayClasses = sampleClasses.filter((course) =>
+            const dayClasses = classes.filter((course) =>
               course.days.includes(day)
             );
 
