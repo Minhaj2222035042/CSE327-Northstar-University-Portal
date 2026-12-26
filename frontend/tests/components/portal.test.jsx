@@ -108,9 +108,32 @@ test("dashboard error allows Retry and Back to Login even when logout fails", as
   expect(localStorage.getItem("northstar.auth.signedOut")).toBe("1");
 });
 
+test("advisor shows local analysis, calculator and separate generic AI advice", async () => {
+  const { user } = mount((path, options) => {
+    if (path === "/api/auth/me") return success({ user: student });
+    if (path === "/api/student/ai/analysis") return success({ summary: "Focus on QA101", cgpa: "3.00" });
+    if (path === "/api/student/ai/target-cgpa") {
+      expect(JSON.parse(options.body)).toEqual({ target: 3.5, credits: 12 });
+      return success({ message: "Minimum GPA 3.75" });
+    }
+    if (path === "/api/student/ai/chat") return success({ local: ["Local plan"], ai: "Practice retrieval" });
+    return success({ data: snapshot() });
+  });
+  expect(await screen.findByText(/Focus on QA101/)).toBeVisible();
+  await user.type(screen.getByLabelText("Target CGPA"), "3.5");
+  await user.type(screen.getByLabelText("Next semester credits"), "12");
+  await user.click(screen.getByText("Calculate GPA"));
+  expect(await screen.findByText("Minimum GPA 3.75")).toBeVisible();
+  await user.type(screen.getByLabelText("Study question"), "Exams?");
+  await user.click(screen.getByText("Ask AI"));
+  expect(await screen.findByText("Practice retrieval")).toBeVisible();
+  expect(screen.getByText("Local plan")).toBeVisible();
+});
+
 test("retry replaces a failed response and session expiry returns to login", async () => {
   const results = [success({ data: {} }), success({ data: snapshot() }), failure("Expired", 401)];
-  const { user } = mount(path => path === "/api/auth/me" ? success({ user: student }) : results.shift());
+  const { user } = mount(path => path === "/api/auth/me" ? success({ user: student })
+    : path === "/api/student/ai/analysis" ? success({}) : results.shift());
   expect(await screen.findByRole("alert")).toHaveTextContent("incomplete dashboard data");
   await user.click(screen.getByRole("button", { name: "Retry", exact: true }));
   expect(await screen.findByRole("heading", { name: /Welcome, Fictional Student/ })).toBeVisible();

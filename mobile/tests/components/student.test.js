@@ -9,7 +9,7 @@ import Schedule from '../../src/screens/Schedule';
 import { Attendance, Billing, Grades, Profile } from '../../src/screens/Records';
 import Home from '../../src/screens/Home';
 import { Catalog, CourseDetails, SectionDetails } from '../../src/screens/Courses';
-import { usePortal } from '../../src/hooks/useResource';
+import { usePortal, useResource } from '../../src/hooks/useResource';
 import { Routes } from '../../src/navigation/App';
 
 jest.mock('expo-secure-store', () => ({
@@ -74,6 +74,7 @@ beforeEach(() => {
   SecureStore.deleteItemAsync.mockResolvedValue(undefined);
   request.mockResolvedValue({ user, token });
   usePortal.mockReturnValue({ data, busy: false, error: '', refresh: jest.fn() });
+  useResource.mockReturnValue({ data: { cgpa: '3.20', trend: 'Improving' }, error: '' });
 });
 
 afterEach(() => jest.restoreAllMocks());
@@ -183,6 +184,7 @@ test('home and billing show backend totals, published progress and recorded regi
   const navigation = { navigate: jest.fn() };
   const first = render(<StudentScreen><Home navigation={navigation} /></StudentScreen>);
   expect(await screen.findByText('Fixture Student')).toBeTruthy();
+  expect(screen.getByText('AI Academic Advisor')).toBeTruthy();
   expect(screen.getByText('Semester · Fall')).toBeTruthy();
   expect(screen.getByText('Completed credits')).toBeTruthy();
   expect(screen.getByText('QA101 · Fixture Course · Section 2')).toBeTruthy();

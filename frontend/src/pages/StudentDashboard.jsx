@@ -1,3 +1,4 @@
+import AcademicAdvisor from "./AcademicAdvisor";
 import { useState } from "react";
 import { dashboardSemester } from "../services/dashboardSemester.js";
 import { Room, Upcoming } from "./Rooms";
@@ -44,6 +45,7 @@ export default function StudentDashboard() {
         </div>
       </section>
       {isCurrent && <Upcoming sections={courses} />}
+      {role === "Student" && <AcademicAdvisor key={id} />}
 
       <section className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
         {stats.map((card) => (

@@ -17,7 +17,16 @@ async function initializeFixture(connection) {
   const isolated = setup.replace(createOfficial, "CREATE DATABASE IF NOT EXISTS " + TEST_DATABASE)
     .replace(selectOfficial, "USE " + TEST_DATABASE + ";\n");
   assert.doesNotMatch(isolated.replace(/^\s*--[^\r\n]*$/gm, ""), /\bnorthstar_portal_db\b/i);
-  await connection.query(isolated);
+  // Keep this single connection for temporary tables and session variables.
+  let batch = "";
+  for (const line of isolated.split("\n")) {
+    batch += line + "\n";
+    if (batch.length > 256000 && !/^\s*--/.test(line) && /;\s*$/.test(line)) {
+      await connection.query(batch);
+      batch = "";
+    }
+  }
+  if (batch.trim()) await connection.query(batch);
   await verifyTestDatabase(connection);
 }
 
