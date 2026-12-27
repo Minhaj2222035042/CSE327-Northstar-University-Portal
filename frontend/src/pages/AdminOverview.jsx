@@ -1,3 +1,4 @@
+import {usePage} from "./AdminPager";
 import { useState,useEffect } from "react";
 import { API_URL, request } from "../services/authService";
 import { localTime } from "../services/activityExport";
@@ -92,8 +93,9 @@ export function PublishedResults() {
     const s=sections.get(g.sectionId);
     return Object.entries(g.grades).map(([id,grade])=>[id,students.get(id),s?.code,s?.section,g.semester,grade]);
   }).filter(r=>r.join(" ").toLowerCase().includes(search.toLowerCase()));
+  const [visible,pages]=usePage(list,search);
   return <div className={panel}><input className={field} placeholder="Search published results" value={search} onChange={e=>set(e.target.value)}/>
-    <Table headers={["Student ID","Name","Course","Section","Semester","Grade"]} rows={list}/></div>;
+    {pages}<Table headers={["Student ID","Name","Course","Section","Semester","Grade"]} rows={visible}/></div>;
 }
 
 function Table({headers,rows}) {

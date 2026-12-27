@@ -493,3 +493,20 @@ test("Admin opens read-only student and faculty overviews and returns to the sam
   }
   expect(fetch.mock.calls.some(([url,options])=>url.includes("/auth/login")||options.body)).toBe(false);
 });
+
+test("publication locks only that student's grade and leaves attendance editable",async()=>{
+  const data=snapshot();
+  data.currentTerm={semester:section.semester};
+  data.assessmentPolicy={weights:[15,10,5,30,40],thresholds:[[93,"A"],[0,"F"]]};
+  data.students.push({...student,id:"QA-OTHER"});
+  data.enrollments.push({studentId:"QA-OTHER",sectionId:section.id});
+  data.publishedGrades=[{sectionId:section.id,grades:{[student.id]:"A"}}];
+  const {user}=mount(path=>path==="/api/auth/me"?success({user:faculty}):success({data}));
+  await user.click(await screen.findByRole("button",{name:"Take Attendance"}));
+  await user.click(screen.getByRole("button",{name:"Mark All Present"}));
+  expect(screen.getByLabelText("Present for "+student.id)).toBeChecked();
+  expect(screen.getByRole("button",{name:"Save Attendance"})).toBeEnabled();
+  await user.click(screen.getByRole("button",{name:"Grade Management"}));
+  expect(screen.getByLabelText("Quiz for "+student.id)).toBeDisabled();
+  expect(screen.getByLabelText("Quiz for QA-OTHER")).toBeEnabled();
+});

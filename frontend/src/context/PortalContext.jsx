@@ -16,6 +16,8 @@ export function PortalProvider({ children }) {
   const requestPending = useRef(false);
   const role = user?.role ?? null;
 
+  const admin = role===ROLES.ADMIN;
+  const scope = admin ? "?" + new URLSearchParams({workspace:1,student:adminStudentId,faculty:adminFacultyId}) : "";
   const refresh = useCallback(async () => {
     const signal = lifecycle.current?.signal;
     if (!signal || signal.aborted) return;
@@ -23,7 +25,7 @@ export function PortalProvider({ children }) {
     requestPending.current = true;
     setRefreshing(true);
     try {
-      const response = await request("/portal", { signal });
+      const response = await request("/portal"+scope, { signal, timeout:admin ? 30000 : 10000 });
       if (signal?.aborted || sequence !== latestRequest.current) return;
       if (response.data?.version !== 2 || !Array.isArray(response.data.students) || !Array.isArray(response.data.sections)) {
         throw new Error("The portal server returned incomplete dashboard data. Try again.");
@@ -43,7 +45,7 @@ export function PortalProvider({ children }) {
         setRefreshing(false);
       }
     }
-  }, [clearAuthenticatedUser]);
+  }, [clearAuthenticatedUser,scope,admin]);
 
   useEffect(() => {
     if (!user) return;
@@ -55,14 +57,14 @@ export function PortalProvider({ children }) {
     queueMicrotask(() => {
       if (!controller.signal.aborted) void refresh();
     });
-    const timer = window.setInterval(update, 5000);
+    const timer = window.setInterval(update, admin ? 60000 : 5000);
     window.addEventListener("focus", update);
     return () => {
       controller.abort();
       window.clearInterval(timer);
       window.removeEventListener("focus", update);
     };
-  }, [user, refresh]);
+  }, [user, refresh,admin]);
 
   async function commitChange(endpoint, method, input) {
     const signal = lifecycle.current?.signal;

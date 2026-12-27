@@ -17,7 +17,7 @@ function records(rows, key, column, value, defaults = () => ({})) {
   return [...groups.values()];
 }
 
-async function loadPortal(connection, user) {
+async function loadPortal(connection, user, workspace) {
   const id = user.id;
   const admin = user.role === "Admin";
   const student = user.role === "Student";
@@ -68,16 +68,17 @@ async function loadPortal(connection, user) {
     FROM enrollments e JOIN sections s USING (section_id) WHERE 1 = 1${activeEnrollment}` + enrollmentScope, scoped);
   const published = await query(connection, `
     SELECT r.section_id AS sectionId, r.student_id AS studentId, r.grade, r.semester, r.published_at AS publishedAt,
-           s.course_code AS code
+           ${!student && schema.corrections ? "r.reopen_reason" : "NULL"} AS reason, s.course_code AS code
     FROM published_grades r JOIN sections s USING (section_id) WHERE 1 = 1` + academicScope, scoped);
   const rooms = require("./classrooms");
   const directory = rooms.directory();
+  const facultyNames = new Map(facultyRows.map(person=>[person.id,person.name]));
   const catalogSections = sections.map(section => ({
     ...section, active: Boolean(section.active), courseActive: Boolean(section.courseActive), enrolled: Number(section.enrolled),
     academicLocked: Boolean(section.academicLocked),
     meetings: scheduledMeetings(section.schedule),
     classroom: directory[rooms.key(section.room)] || null,
-    facultyName: facultyRows.find(person => person.id === section.facultyId)?.name || null,
+    facultyName: facultyNames.get(section.facultyId) || null,
     credits: section.credits === null ? null : Number(section.credits),
   }));
   const catalogCourses = courses.map(course => ({
@@ -90,13 +91,20 @@ async function loadPortal(connection, user) {
   const accounts = admin ? await query(connection, `
     SELECT user_id AS id, role, is_active AS active FROM portal_users WHERE role IN ('Student', 'Faculty')`) : [];
   const accountStatus = new Map(accounts.map(account => [`${account.role}:${account.id}`, Boolean(account.active)]));
-  const marks = await query(connection, `
-    SELECT a.attendance_id AS id, a.section_id AS sectionId, a.session_date AS date, r.student_id AS studentId, r.attendance_status AS mark
+  const markFields = `SELECT a.attendance_id AS id, a.section_id AS sectionId, a.session_date AS date,
+      r.student_id AS studentId, r.attendance_status AS mark
     FROM attendance_sessions a JOIN sections s USING (section_id)
-    LEFT JOIN attendance_marks r USING (attendance_id)
-    WHERE 1 = 1` + academicScope + " ORDER BY a.session_date", scoped);
+    JOIN attendance_marks r USING (attendance_id)`;
+  // An admin needs marks only for the two selected contexts. Avoid loading every historical session.
+  const limited = admin && workspace;
+  const marks = limited ? await query(connection,`
+    ${markFields} WHERE s.faculty_id=?
+    UNION ALL ${markFields} WHERE r.student_id=? AND NOT(s.faculty_id <=> ?)
+    ORDER BY date`, [workspace.faculty || facultyRows[0]?.id || "",workspace.student || students[0]?.id || "",
+      workspace.faculty || facultyRows[0]?.id || ""]) :
+    await query(connection,markFields+" WHERE 1=1"+academicScope+" ORDER BY a.session_date",scoped);
   const draft = student ? [] : await query(connection, `
-    SELECT r.section_id AS sectionId, r.student_id AS studentId, r.grade, ${schema.assessments ? "r.assessment" : "NULL"} AS assessment
+    SELECT r.section_id AS sectionId, r.student_id AS studentId, r.grade, ${schema.corrections ? "r.submitted_at" : "NULL"} AS submittedAt, ${schema.assessments ? "r.assessment" : "NULL"} AS assessment
     FROM draft_grades r JOIN sections s USING (section_id) WHERE 1 = 1` + academicScope, scoped);
   const studentPayments = faculty ? [] : await query(connection, `
     SELECT p.payment_id AS id, p.student_id AS studentId, st.full_name AS student, p.amount,
@@ -113,7 +121,7 @@ async function loadPortal(connection, user) {
            basic_amount AS basic, allowance, deduction, payment_date AS date, payment_method AS method,
            transaction_reference AS reference, payment_status AS status
     FROM faculty_payments` + (faculty ? " WHERE faculty_id = ?" : "") + " ORDER BY payment_month DESC", faculty ? [id] : []);
-  const history = !admin ? [] : await query(connection, `
+  const history = !admin || limited ? [] : await query(connection, `
     SELECT h.activity_id AS id, h.source AS actorRole, h.actor_id AS actorId, h.actor_name AS actorName,
            h.section_id AS section, h.activity_type AS action, h.target_type AS targetType,
            h.target_id AS targetId, h.activity_timestamp AS timestamp, h.change_details AS details
@@ -141,6 +149,8 @@ async function loadPortal(connection, user) {
     enrollments,
     enrollmentHistory: admin ? enrollmentHistory : [],
     attendance: records(marks, "id", "marks", "mark", row => ({ date: row.date })),
+    reopened: student ? undefined : records(published.filter(r=>r.reason),"sectionId","reasons","reason"),
+    submitted: student ? undefined : records(draft.filter(r=>r.submittedAt),"sectionId","dates","submittedAt"),
     draftGrades: records(draft, "sectionId", "grades", "grade"),
     publishedGrades: records(published, "sectionId", "grades", "grade", row => ({
       semester: row.semester, publishedAt: row.publishedAt,

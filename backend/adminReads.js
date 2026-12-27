@@ -34,7 +34,7 @@ read("/dashboard",async()=>{
     (SELECT COUNT(*) FROM student_payments WHERE payment_status='Pending') pending,
     (SELECT COUNT(*) FROM published_grades) results`);
   const recent = {};
-  for (const role of ["Student","Faculty","Admin"]) recent[role]=(await activities(db,{role})).rows.slice(0,5);
+  for (const role of ["Student","Faculty","Admin"]) recent[role]=(await activities(db,{role},null,true)).rows.slice(0,5);
   return {counts:Object.fromEntries(Object.entries(counts).map(([key,n])=>[key,Number(n)])),term,recent};
 });
 
@@ -72,4 +72,16 @@ for (const [directory,role,key] of [["students","Student","student_id"],["facult
     return {profile,term,sections,attendance,results,payments,grades,academic:data.academicSummaries[0]};
   });
 }
+read("/sections/:id/records",async req=>{
+  const schema=await portalSchema(db);
+  const roster=await query(db,`SELECT e.student_id id, st.full_name name,g.grade,g.reopen_reason reason,d.assessment
+    FROM enrollments e JOIN students st USING(student_id)
+    LEFT JOIN published_grades g USING(section_id,student_id)
+    LEFT JOIN draft_grades d USING(section_id,student_id)
+    WHERE e.section_id=? ${schema.enrollmentDrops?"AND e.dropped_at IS NULL":""} ORDER BY e.student_id`,[req.params.id]);
+  const attendance=await query(db,`SELECT a.session_date day,m.student_id id,m.attendance_status mark
+    FROM attendance_sessions a JOIN attendance_marks m USING(attendance_id)
+    WHERE a.section_id=? ORDER BY a.session_date DESC`,[req.params.id]);
+  return {roster:roster.map(r=>({...r,assessment:r.assessment?JSON.parse(r.assessment):null})),attendance};
+});
 module.exports = router;

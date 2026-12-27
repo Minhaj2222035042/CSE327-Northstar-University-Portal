@@ -501,7 +501,7 @@ export function PortalApp() {
                 setSidebarOpen(false);
 
                 if (
-                  item.label !== activePage &&
+                  role !== "Admin" && item.label !== activePage &&
                   !refreshing
                 ) {
                   void refresh();

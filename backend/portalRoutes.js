@@ -7,9 +7,7 @@ const { loadPortal, query } = require("./portalData");
 const { portalSchema, currentTerm } = require("./portalSchema");
 const { conflictingSection, missingPrerequisites } = require("./enrollmentRules");
 const { score } = require("./assessment");
-const { gradePoints } = require("./academicSummary");
 
-const allowedGrades = new Set(Object.keys(gradePoints));
 const allowedMarks = new Set(["Present", "Late", "Absent"]);
 
 function requireCondition(condition, message, status = 400) {
@@ -117,7 +115,11 @@ router.get("/sections", requireSession, async (req, res) => {
 
 router.get("/portal", requireSession, async (req, res) => {
   res.set("Cache-Control", "no-store");
-  const data = await transaction(connection => loadPortal(connection, req.user), true);
+  const workspace = req.user.role==="Admin" && req.query.workspace==="1" ? {
+    student:text(req.query.student || "",20,"student ID",true),
+    faculty:text(req.query.faculty || "",20,"faculty ID",true),
+  } : null;
+  const data = await transaction(connection => loadPortal(connection, req.user,workspace), true);
   res.json({ success: true, data });
 });
 
@@ -221,11 +223,9 @@ async function facultyRoster(connection, req) {
   const section = await sectionForUpdate(connection, text(req.params.sectionId, 40, "section ID"));
   requireCondition(section.is_active && section.faculty_id === facultyId, "Section is not assigned to this faculty.", 403);
   const id = section.section_id;
-  const state = await academicState(connection, id);
-  requireCondition(!state.published, "Academic records are locked after grade publication.", 409);
   const schema = await portalSchema(connection);
   const term = await currentTerm(connection, schema);
-  requireCondition(!schema.terms || (term && (!section.semester || section.semester === term.semester)),
+  requireCondition(term && (!section.semester || section.semester === term.semester),
     "Only current semester sections can be edited.", 403);
   const roster = await activeRoster(connection, id, schema.enrollmentDrops);
   requireCondition(roster.length, "No enrolled students.", 409);
@@ -294,44 +294,105 @@ router.put("/sections/:sectionId/attendance", requireSession, mutation(async (co
 }));
 
 router.put("/sections/:sectionId/grades", requireSession, mutation(async (connection, req) => {
-  const { section, id, facultyId, students, term, schema } = await facultyRoster(connection, req);
-  const { publish, marks, weights } = req.body;
-  requireCondition(typeof publish === "boolean", "Specify whether grades should be published.");
-  const before = await query(connection, `SELECT student_id, grade${schema.assessments ? ", assessment" : ""}
-    FROM draft_grades WHERE section_id = ?`, [id]);
-  let grades = req.body.grades;
-  let results;
-  if (marks !== undefined) {
-    requireCondition(schema.assessments, "Apply the faculty assessment database update first.", 409);
-    requireCondition(marks && typeof marks === "object" && !Array.isArray(marks) &&
-      Object.keys(marks).length === students.length && students.every(student => Object.hasOwn(marks, student)),
-      "Roster changed. Reload the section before saving.");
-    results = Object.fromEntries(students.map(student =>
-      [student, score(weights, marks[student], publish)]));
-    grades = Object.fromEntries(students.map(student => [student, results[student].grade || ""]));
-  } else {
-    requireCondition(req.user.role === "Admin" && !before.some(row => row.assessment),
-      "Submit assessment marks for this section.");
+  const { section, id, students, term, schema } = await facultyRoster(connection, req);
+  const { publish, submit = false, marks, weights } = req.body;
+  requireCondition(typeof publish === "boolean" && typeof submit === "boolean", "Choose a valid grade action.");
+  requireCondition(schema.assessments && schema.corrections, "Apply the academic workflow database update.",409);
+  const published = await query(connection,
+    "SELECT student_id, grade, reopen_reason FROM published_grades WHERE section_id=? FOR UPDATE",[id]);
+  const finals = new Map(published.map(r=>[r.student_id,r]));
+  const editable = new Set(students.filter(student=>!finals.has(student) || finals.get(student).reopen_reason));
+  requireCondition(editable.size,"All grades are published. An administrator must reopen a specific result.",409);
+  requireCondition(marks && typeof marks==="object" && !Array.isArray(marks) && Object.keys(marks).length,
+    "Select at least one student and enter assessment marks.");
+  const entries = Object.entries(marks);
+  for (const [student] of entries) {
+    requireCondition(students.includes(student),"Student is not on this roster.",400);
+    requireCondition(editable.has(student),"A selected grade is locked. Refresh the roster.",409);
   }
-  const entries = submission(grades, students, publish ? allowedGrades : new Set([...allowedGrades, ""]), publish);
-  for (const [student, grade] of entries) {
-    if (results) {
-      await query(connection, `INSERT INTO draft_grades (section_id, student_id, grade, assessment) VALUES (?, ?, ?, ?)
-        ON DUPLICATE KEY UPDATE grade = VALUES(grade), assessment = VALUES(assessment)`,
-        [id, student, grade || null, JSON.stringify(results[student])]);
-    } else {
-      await query(connection, `INSERT INTO draft_grades (section_id, student_id, grade) VALUES (?, ?, ?)
-        ON DUPLICATE KEY UPDATE grade = VALUES(grade)`, [id, student, grade || null]);
-    }
-    if (publish) {
-      await query(connection, `INSERT INTO published_grades (section_id, student_id, grade, semester, published_at)
-        VALUES (?, ?, ?, ?, UTC_TIMESTAMP())`, [id, student, grade, section.semester ?? term?.semester ?? null]);
+  const before = await query(connection,"SELECT student_id,grade,assessment FROM draft_grades WHERE section_id=?",[id]);
+  const drafts = new Map(before.map(row=>[row.student_id,row]));
+  const previous = {}, updated = {};
+  for (const [student,values] of entries) {
+    const result = score(weights,values,publish || submit);
+    const final = finals.get(student);
+    const prior = drafts.get(student);
+    previous[student] = prior?.grade;
+    updated[student] = result;
+    await saveAssessment(connection,id,student,result,submit || publish);
+    if (publish && final) {
+      await correctGrade(connection,req.user,id,student,final,result,term.semester);
+    } else if (publish) {
+      await query(connection,`INSERT INTO published_grades (section_id,student_id,grade,semester,published_at)
+        VALUES (?,?,?,?,UTC_TIMESTAMP())`,[id,student,result.grade,section.semester || term.semester]);
     }
   }
-  await audit(connection, req.user, {
-    action: publish ? "Grades published" : "Grade draft saved", type: "Section", id, sectionId: id,
-    previousValue: Object.fromEntries(before.map(r => [r.student_id,r.grade])), semester: term?.semester, newValue: results || grades, note: `Faculty context: ${facultyId}`,
-  });
+  if (!publish || entries.some(([student])=>!finals.has(student))) {
+    await audit(connection,req.user,{action:publish?"Grades published":submit?"Grades submitted":"Grade draft saved",
+      type:"Section",id,sectionId:id,previousValue:previous,newValue:updated,semester:term.semester});
+  }
+  return {count:entries.length};
+}));
+
+async function saveAssessment(connection,id,student,result,submitted) {
+  await query(connection,`INSERT INTO draft_grades (section_id,student_id,grade,assessment,submitted_at)
+    VALUES (?,?,?,?,IF(?,UTC_TIMESTAMP(),NULL)) ON DUPLICATE KEY UPDATE
+    grade=VALUES(grade),assessment=VALUES(assessment),submitted_at=VALUES(submitted_at)`,
+    [id,student,result.grade,JSON.stringify(result),submitted]);
+}
+
+async function correctGrade(connection,user,id,student,final,result,semester) {
+  const change = await query(connection,`UPDATE published_grades SET grade=?,published_at=UTC_TIMESTAMP(),
+    reopen_reason=NULL,reopened_by=NULL WHERE section_id=? AND student_id=? AND reopen_reason IS NOT NULL`,
+    [result.grade,id,student]);
+  requireCondition(change.affectedRows===1,"Reopen this grade before correcting it.",409);
+  await audit(connection,user,{action:"Published grade corrected",type:"Grade",sectionId:id,id:student,semester,
+    previousValue:{grade:final.grade},newValue:{grade:result.grade},reason:final.reopen_reason});
+}
+
+// All correction paths lock the same section row as ordinary faculty writes.
+router.post("/admin/sections/:sectionId/corrections",requireSession,mutation(async(connection,req)=>{
+  authorize(req.user,"Admin");
+  const section=await sectionForUpdate(connection,text(req.params.sectionId,40,"section ID"));
+  const id=section.section_id;
+  const {action,studentId,date,mark,weights,marks}=req.body || {};
+  const student=text(studentId,20,"student ID");
+  const schema=await portalSchema(connection);
+  const roster=await activeRoster(connection,id,schema.enrollmentDrops);
+  requireCondition(roster.some(r=>r.student_id===student),"Student is not on this roster.",404);
+  const event={sectionId:id,id:student,semester:section.semester};
+  if(action==="attendance"){
+    const reason=text(req.body.reason,500,"correction reason");
+    requireCondition(allowedMarks.has(mark),"Choose a valid attendance mark.");
+    const [record]=await query(connection,`SELECT m.mark_id,m.attendance_status FROM attendance_marks m
+      JOIN attendance_sessions a USING(attendance_id) WHERE a.section_id=? AND m.student_id=?
+      AND a.session_date=? FOR UPDATE`,[id,student,text(date,10,"session date")]);
+    requireCondition(record,"Only existing attendance marks can be corrected.",404);
+    requireCondition(record.attendance_status!==mark,"Select a different mark.");
+    await query(connection,"UPDATE attendance_marks SET attendance_status=? WHERE mark_id=?",[mark,record.mark_id]);
+    await audit(connection,req.user,{...event,action:"Attendance corrected",type:"Attendance",note:date,reason,
+      previousValue:{status:record.attendance_status},newValue:{status:mark}});
+    return;
+  }
+  const [final]=await query(connection,`SELECT grade,semester,reopen_reason FROM published_grades
+    WHERE section_id=? AND student_id=? FOR UPDATE`,[id,student]);
+  requireCondition(final,"Published grade not found.",404);
+  event.semester=final.semester || section.semester;
+  if(action==="correct"){
+    requireCondition(final.reopen_reason,"Reopen this grade before correcting it.",409);
+    const result=score(weights,marks,true);
+    await saveAssessment(connection,id,student,result,true);
+    await correctGrade(connection,req.user,id,student,final,result,event.semester);
+    return;
+  }
+  const open=action==="reopen";
+  requireCondition(open || action==="relock","Choose a valid correction action.");
+  requireCondition(open===!final.reopen_reason,"This result changed. Refresh and try again.",409);
+  const reason=open?text(req.body.reason,500,"correction reason"):final.reopen_reason;
+  await query(connection,"UPDATE published_grades SET reopen_reason=?,reopened_by=? WHERE section_id=? AND student_id=?",
+    [open?reason:null,open?req.user.id:null,id,student]);
+  await audit(connection,req.user,{...event,type:"Grade",action:open?"Grade reopened":"Grade relocked",reason,
+    previousValue:{grade:final.grade}});
 }));
 
 router.put("/admin/classrooms", requireSession, async (req, res) => {
@@ -678,6 +739,10 @@ router.post("/admin/semesters",requireSession,mutation(async (conn,req) => {
     "Use a three-character code and valid start and end dates.");
   const [last] = await query(conn,"SELECT * FROM academic_terms ORDER BY term_order DESC LIMIT 1 FOR UPDATE");
   requireCondition(!last || start>last.end_date,"The semester must start after the last recorded semester.",409);
+  // Bind undated active sections before the legacy current-term fallback moves forward.
+  if (last?.term_status==="Current") {
+    await query(conn,"UPDATE sections SET semester=? WHERE semester IS NULL AND is_active=1",[last.semester]);
+  }
   await query(conn,"UPDATE academic_terms SET term_status='Completed' WHERE term_status='Current'");
   await query(conn,`INSERT INTO academic_terms(term_order,term_code,semester,start_date,end_date,term_status)
     VALUES (?,?,?,?,?,'Current')`,[Number(last?.term_order || 0)+1,code,name,start,end]);

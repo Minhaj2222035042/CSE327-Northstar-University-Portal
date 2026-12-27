@@ -92,7 +92,7 @@ test("Faculty saves attendance and publishes a previously private grade draft", 
     await page.getByRole("button", { name: "Mark All Present" }).click();
     await page.getByLabel("Late for " + credentials("Student").id).check();
     page.once("dialog", dialog => dialog.accept());
-    await page.getByRole("button", { name: "Save Attendance" }).click();
+    await page.getByRole("button", { name: "Update Attendance" }).click();
     await expect(page.getByRole("status")).toContainText("Attendance saved");
     await student.reload();
     await nav(student, "Student", "Attendance").click();

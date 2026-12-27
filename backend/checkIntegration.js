@@ -239,6 +239,17 @@ async function main(connection, context) {
     assert.equal((await connection.execute("SELECT grade FROM published_grades WHERE section_id = ? AND student_id = ?", [section.id, studentId]))[0][0].grade, "A");
     await api(`${sectionPath}/grades`, { cookie: faculty, method: "PUT", body: { grades: {}, publish: false }, status: 409 });
 
+    await api(`${sectionPath}/attendance`, {cookie:faculty,method:"PUT",body:{date,marks:{[studentId]:"Present"}}});
+    assert.equal((await mobileSnapshot()).attendance.find(a=>a.sectionId===section.id).marks[studentId],"Present");
+    const correctionPath = "/api/admin/sections/"+section.id+"/corrections";
+    const reopen = {studentId,action:"reopen",reason:"Approved assessment review"};
+    await api(correctionPath,{cookie:faculty,method:"POST",body:reopen,status:403});
+    await api(correctionPath,{cookie:admin,method:"POST",body:reopen});
+    await api(sectionPath+"/grades",{cookie:faculty,method:"PUT",body:{...assessment,submit:true,publish:false}});
+    assert.equal((await snapshot(student)).publishedGrades[0].grades[studentId],"A");
+    await api(sectionPath+"/grades",{cookie:faculty,method:"PUT",body:{...assessment,publish:true}});
+    await api(sectionPath+"/grades",{cookie:faculty,method:"PUT",body:{...assessment,publish:true},status:409});
+
     await api("/api/admin/student-payments/TEST-TUITION", { cookie: admin, method: "PATCH", body: { status: "Verified", note: "Confirmed" } });
     assert.equal((await snapshot(student)).studentPayments[0].status, "Verified");
     assert.equal((await mobileSnapshot()).studentPayments[0].status, "Verified");
