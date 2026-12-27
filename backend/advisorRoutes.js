@@ -1,6 +1,6 @@
 const { audit } = require("./activity");
 const router = require("express").Router();
-const { requireSession } = require("./authRoutes");
+const { requireSession } = require("./middleware/session");
 const db = require("./config/db");
 const { records, target, classify, advice } = require("./advisor");
 const gemini = require("./gemini");

@@ -2,10 +2,7 @@ const { portalSchema, currentTerm } = require("./portalSchema");
 const { gradePoints, studentAcademicSummaries } = require("./academicSummary");
 const { scheduledMeetings } = require("./enrollmentRules");
 
-async function query(connection, sql, values = []) {
-  const [rows] = await connection.execute(sql, values);
-  return rows;
-}
+const { query } = require("./repositories/query");
 
 function records(rows, key, column, value, defaults = () => ({})) {
   const groups = new Map();

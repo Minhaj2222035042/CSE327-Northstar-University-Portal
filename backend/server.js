@@ -1,31 +1,11 @@
+const {logFailure} = require("./middleware/errors");
 const express = require("express");
 const cors = require("cors");
-const { randomUUID } = require("node:crypto");
 const db = require("./config/db");
 const { host, port, frontendOrigin, testing } = require("./config/env");
 const authRoutes = require("./authRoutes");
 
 const app = express();
-const connectionErrors = new Set([
-  "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH", "ENOTFOUND", "EAI_AGAIN",
-  "PROTOCOL_CONNECTION_LOST", "ER_ACCESS_DENIED_ERROR", "ER_BAD_DB_ERROR", "ER_CON_COUNT_ERROR",
-]);
-const schemaErrors = new Set(["ER_NO_SUCH_TABLE", "ER_BAD_FIELD_ERROR"]);
-
-function logFailure(req, error, status) {
-  const reference = randomUUID();
-  console.error("Northstar request failed", {
-    reference,
-    method: req.method,
-    route: req.route?.path || "unmatched",
-    status,
-    code: error.code,
-    sqlState: error.sqlState,
-    stack: error.stack?.split("\n").slice(1, 8).join("\n"),
-  });
-  return reference;
-}
-
 app.use(cors({ origin: frontendOrigin, credentials: true }));
 app.use(express.json());
 app.use("/api", (req, res, next) => {
@@ -61,22 +41,7 @@ app.use("/api/materials", require("./materials"));
 app.use("/api", require("./portalRoutes"));
 
 app.use((req, res) => res.status(404).json({ success: false, message: "Endpoint not found." }));
-app.use((error, req, res, next) => {
-  if (res.headersSent) return next(error);
-  const unavailable = connectionErrors.has(error.code);
-  const incompatible = schemaErrors.has(error.code);
-  const status = unavailable || incompatible ? 503 : error.status || 500;
-  const reference = status >= 500 ? logFailure(req, error, status) : undefined;
-  const message = unavailable ? "The portal database is unavailable. Try again when the database is back online."
-    : incompatible ? "The portal database is missing required data structures. Contact the portal administrator."
-    : status >= 500 ? "The portal server could not load this request. Retry or contact the portal administrator."
-    : error.type === "entity.parse.failed" ? "The request contains invalid JSON." : error.message;
-  res.status(status).json({
-    success: false,
-    message,
-    reference,
-  });
-});
+app.use(require("./middleware/errors"));
 
 async function start() {
   if (testing) await require("./config/testEnv").verifyTestDatabase(db);

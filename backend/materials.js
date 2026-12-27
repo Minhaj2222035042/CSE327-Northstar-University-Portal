@@ -2,9 +2,9 @@ const { audit } = require("./activity");
 const router = require("express").Router();
 const multer = require("multer");
 const db = require("./config/db");
-const { requireSession } = require("./authRoutes");
+const { requireSession } = require("./middleware/session");
 const files = require("./materialFile");
-const { portalSchema } = require("./portalSchema");
+const store = require("./repositories/materials");
 
 const parse = multer({ limits: { fileSize: 25 * 1024 ** 2, files: 1, fields: 4, fieldSize: 10000 } }).single("file");
 
@@ -17,33 +17,18 @@ router.use(requireSession, async (req, res, next) => {
   const faculty = req.user.role === "Faculty";
   const adminFile = req.user.role === "Admin" && req.method === "GET" && /^\/\d+\/(preview|download)$/.test(req.path);
   check(adminFile || faculty || (req.user.role === "Student" && ["GET", "HEAD"].includes(req.method)));
-  const schema = await portalSchema(db);
-  req.term = schema.sectionTerms ? "s.semester" : "NULL";
-  req.scope = adminFile ? "1=1" : faculty ? "s.faculty_id = ? AND m.faculty_id = s.faculty_id" :
-    `EXISTS (SELECT 1 FROM enrollments e WHERE e.section_id=s.section_id AND e.student_id=?
-      ${schema.enrollmentDrops ? "AND e.dropped_at IS NULL" : ""})`;
+  req.materialAccess = await store.access(db,req.user,adminFile);
   next();
 });
 
 router.get("/", async (req, res) => {
-  const scope = req.user.role === "Faculty" ? "s.faculty_id = ?" : req.scope;
-  const [sections] = await db.execute(`SELECT s.section_id, s.course_code, s.section_number,
-    COALESCE(NULLIF(${req.term}, ''), 'Unspecified') semester, c.course_title
-    FROM sections s JOIN courses c USING(course_code) WHERE ${scope}
-    ORDER BY s.is_active DESC, ${req.term} DESC, s.course_code, s.section_number`, [req.user.id]);
-  const [materials] = await db.execute(`SELECT m.material_id, m.section_id, m.title, m.lecture_number,
-    m.description, m.file_type, m.file_size, m.original_file_name, m.uploaded_at, m.updated_at,
-    f.full_name faculty_name FROM study_materials m JOIN sections s USING(section_id)
-    JOIN faculty f ON f.faculty_id=m.faculty_id WHERE ${req.scope}
-    ORDER BY m.uploaded_at DESC, m.material_id DESC`, [req.user.id]);
+  const {sections,materials} = await store.list(db,req.materialAccess);
   res.json({ success: true, sections, materials });
 });
 
 async function find(connection, req, lock = false) {
   check(/^[1-9]\d{0,19}$/.test(req.params.id));
-  const [[row]] = await connection.execute(`SELECT m.* FROM study_materials m
-    JOIN sections s USING(section_id) WHERE m.material_id=CAST(? AS UNSIGNED) AND ${req.scope}
-    ${lock ? "FOR UPDATE" : ""}`, req.user.role === "Admin" ? [req.params.id] : [req.params.id, req.user.id]);
+  const row = await store.find(connection,req.materialAccess,req.params.id,lock);
   check(row);
   return row;
 }
@@ -96,8 +81,7 @@ async function mutate(req, res) {
     await conn.beginTransaction();
     if (creating) {
       check(typeof req.body.section_id === "string");
-      const [[section]] = await conn.execute("SELECT section_id FROM sections WHERE section_id=? AND faculty_id=? FOR UPDATE",
-        [req.body.section_id, req.user.id]);
+      const section = await store.lockSection(conn,req.body.section_id, req.user.id);
       check(section);
       values.section_id = section.section_id;
       values.faculty_id = req.user.id;
@@ -106,10 +90,7 @@ async function mutate(req, res) {
       fresh = await files.save(req.file);
       Object.assign(values, fresh);
     }
-    let materialId = old?.material_id;
-    if (creating) materialId = (await conn.query("INSERT INTO study_materials SET ?", [values]))[0].insertId;
-    else if (deleting) await conn.execute("DELETE FROM study_materials WHERE material_id=?", [old.material_id]);
-    else await conn.query("UPDATE study_materials SET ? WHERE material_id=?", [values, old.material_id]);
+    const materialId = await store.save(conn,values,old,deleting);
     await audit(conn,req.user,{action:"Study material "+(creating?"uploaded":deleting?"deleted":"updated"),
       type:"Material",id:String(materialId),sectionId:values.section_id || old.section_id,
       note:values.original_file_name || old?.original_file_name,previousValue:old && {title:old.title},
