@@ -1,3 +1,5 @@
+const allowHttp = process.env.EXPO_PUBLIC_ALLOW_HTTP === 'true';
+
 module.exports = {
   name: 'Northstar University Portal',
   slug: 'northstar-university-portal',
@@ -14,6 +16,14 @@ module.exports = {
 
   plugins: [
     'expo-secure-store',
+    [
+      'expo-build-properties',
+      {
+        android: {
+          usesCleartextTraffic: allowHttp,
+        },
+      },
+    ],
     [
       'expo-splash-screen',
       {

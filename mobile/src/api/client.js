@@ -53,5 +53,7 @@ export function createClient({ baseUrl, development, timeout = 10000, transport 
 
 export const request = createClient({
   baseUrl: process.env.EXPO_PUBLIC_API_URL,
-  development: typeof __DEV__ !== 'undefined' && __DEV__,
+  development:
+    (typeof __DEV__ !== 'undefined' && __DEV__) ||
+    process.env.EXPO_PUBLIC_ALLOW_HTTP === 'true',
 });

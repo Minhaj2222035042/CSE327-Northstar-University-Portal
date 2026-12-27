@@ -4,12 +4,19 @@
       "environment": "preview",
       "distribution": "internal",
       "developmentClient": false,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "http://192.168.0.119:4000",
+        "EXPO_PUBLIC_ALLOW_HTTP": "true"
+      },
       "android": {
         "buildType": "apk"
       }
     },
     "production": {
       "environment": "production",
+      "env": {
+        "EXPO_PUBLIC_ALLOW_HTTP": "false"
+      },
       "android": {
         "buildType": "app-bundle"
       }
