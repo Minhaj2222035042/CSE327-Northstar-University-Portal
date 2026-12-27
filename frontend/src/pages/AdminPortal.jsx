@@ -1,3 +1,5 @@
+import AcademicCorrections from "./AcademicCorrections";
+import {usePage} from "./AdminPager";
 import { AdminDashboard, SemesterManager, PublishedResults } from "./AdminOverview";
 import { RoomEditor } from "./Rooms";
 import { useState } from "react";
@@ -27,6 +29,7 @@ const tabs = [
   "Faculty Payments",
   "Semesters",
   "Published Results",
+  "Academic Corrections",
 ];
 
 const card =
@@ -46,8 +49,7 @@ export default function AdminPortal({history}) {
 
   const { data: shared, commitChange } = usePortal();
   const data = {
-    sections: shared.sections.map(s => ({ ...s, active: s.active !== false,
-      teacher: shared.faculty.find(f => f.id === s.facultyId)?.name || "" })),
+    sections: shared.sections,
     payments: shared.studentPayments,
   };
 
@@ -112,19 +114,19 @@ export default function AdminPortal({history}) {
 
   const search = query.trim().toLowerCase();
 
-  const visibleSections = data.sections.filter((s) =>
-    `${s.code} ${s.title} ${s.section} ${s.room || ""} ${s.classroom?.building || ""}`
+  const [visibleSections,sectionPages] = usePage(data.sections.filter((s) =>
+    `${s.code} ${s.title} ${s.section} ${s.semester} ${s.facultyId} ${s.facultyName} ${s.room || ""} ${s.classroom?.building || ""}`
       .toLowerCase()
       .includes(search)
-  );
+  ),tab+search,12);
 
-  const visiblePayments = data.payments.filter(
+  const [visiblePayments,paymentPages] = usePage(data.payments.filter(
     (p) =>
       (status === "All" || p.status === status) &&
       `${p.student} ${p.studentId} ${p.reference}`
         .toLowerCase()
         .includes(search)
-  );
+  ),status+search);
 
   return (
     <div className="space-y-6">
@@ -190,6 +192,9 @@ export default function AdminPortal({history}) {
         setStatus(name==="Payment Verification"?"Pending":"All");
       }}/>}
       {tab === "Semesters" && <SemesterManager apply={apply} pending={pending}/>}
+      {tab === "Academic Corrections" && <AcademicCorrections/>}
+      {(tab === "Sections" || tab === "Faculty Assignment") && sectionPages}
+      {tab === "Payment Verification" && paymentPages}
       {tab === "Published Results" && <PublishedResults/>}
       {["Students","Faculty","Courses","Enrollments","Faculty Payments"].includes(tab) &&
         <AdminRecords key={tab} tab={tab} apply={apply} pending={pending} go={setTab}/>}
@@ -281,7 +286,7 @@ export default function AdminPortal({history}) {
           {visibleSections.map((section) => (
             <article key={section.id} className={card}>
               <h3 className="font-bold">
-                {section.code} · Section {section.section}
+                {section.code} &middot; Section {section.section} &middot; {section.semester || "Current"}
               </h3>
 
               <p className="mt-1">{section.title}</p>

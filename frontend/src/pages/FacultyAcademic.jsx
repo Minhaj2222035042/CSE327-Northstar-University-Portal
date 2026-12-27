@@ -124,25 +124,29 @@ function AcademicEditor({ page, facultyId, section, date }) {
     g => g.sectionId === section.id
   );
 
+  const reasons = data.reopened?.find(g => g.sectionId === section.id)?.reasons || {};
+  const submitted = data.submitted?.find(g => g.sectionId === section.id)?.dates || {};
+  const finalized = id => Boolean(published?.grades[id] && !reasons[id]);
   const [editedMarks, setMarks] = useState(null);
   const [editedGrades, setGrades] = useState(null);
   const marks = editedMarks ?? previousAttendance?.marks ?? {};
   const saved = data.assessments?.find(g => g.sectionId === section.id)?.results || {};
   const policy = data.assessmentPolicy;
   const [custom, setCustom] = useState(null);
-  const weights = custom ?? Object.values(saved)[0]?.weights ?? policy?.weights ?? [];
+  const weights = custom ?? section.students.map(s => saved[s.id]).find(Boolean)?.weights ?? policy?.weights ?? [];
   const scores = editedGrades ?? Object.fromEntries(section.students.map(({id}) =>
     [id, saved[id]?.marks ?? weights.map(() => null)]));
   const valid = n => Number.isFinite(n) && n >= 0 && n <= 100 && Number(n.toFixed(2)) === n;
   const sum = values => values.reduce((acc, n) => acc + Math.round(n * 100), 0) / 100;
   const weightOK = weights.every(valid) && sum(weights) === 100;
-  const invalid = section.students.some(({id}) => !scores[id] || scores[id].some((n,i) =>
+  const editable = section.students.filter(s => !finalized(s.id));
+  const invalid = editable.some(({id}) => !scores[id] || scores[id].some((n,i) =>
     n !== null && (!valid(n) || n > weights[i])));
   const results = section.students.map(({id}) => {
     const row = scores[id];
     const complete = weightOK && row?.every((n,i) => (weights[i] === 0 && n === null) || (valid(n) && n <= weights[i]));
     const total = complete ? sum(row.filter(n => n !== null)) : null;
-    const grade = published?.grades[id] ?? (complete ? policy.thresholds.find(([min]) => total >= min)[1] : null);
+    const grade = finalized(id) ? published.grades[id] : (complete ? policy.thresholds.find(([min]) => total >= min)[1] : null);
     return {id, total, grade};
   });
   const preview = new Map(results.map(r => [r.id,r]));
@@ -153,7 +157,10 @@ function AcademicEditor({ page, facultyId, section, date }) {
   const [error, setError] = useState(false);
   const [pending, setPending] = useState(false);
 
-  const locked = Boolean(published);
+  const locked = !attendance && !editable.length;
+  const ready = editable.filter(s => preview.get(s.id)?.grade);
+  const [excluded,setExcluded] = useState([]);
+  const chosen = ready.filter(s => !excluded.includes(s.id));
   const invalidDate = !date || date > localDate() || (data.currentTerm &&
     (date < data.currentTerm.startDate || date > data.currentTerm.endDate));
 
@@ -175,28 +182,36 @@ function AcademicEditor({ page, facultyId, section, date }) {
     document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  async function save(publish = false) {
+  async function save(publish = false, submit = false) {
     if (pending) return;
     if (attendance && !window.confirm(`Save attendance for ${section.code} section ${section.section} on ${date}?`)) return;
-    if (publish && !window.confirm(`Publish and lock grades for ${section.code} section ${section.section}?`)) return;
+    if (publish && !window.confirm(`Publish and lock ${chosen.length} selected grades for ${section.code} section ${section.section}?`)) return;
     setPending(true);
     try {
       const action = attendance
         ? "Attendance saved"
         : publish
           ? "Grades published"
-          : "Grade draft saved";
+          : submit ? "Grades submitted" : "Grade draft saved";
 
       const path = `/sections/${encodeURIComponent(section.id)}`;
+      const targets = publish || submit ? chosen : editable.filter(({id})=>
+        !previousDraft?.grades[id] || saved[id] || scores[id].some(value=>value!==null));
+      if (!targets.length) throw Error("Enter marks before replacing an existing letter-only draft.");
+      const selected = Object.fromEntries(targets.map(({id})=>[id,scores[id]]));
       await commitChange(
         `${path}/${attendance ? "attendance" : "grades"}`, "PUT",
-        attendance ? { facultyId, date, marks } : { facultyId, weights, marks: scores, publish }
+        attendance ? { facultyId, date, marks } : { facultyId, weights, marks: selected, publish, submit }
       );
       if (attendance) setMarks(null);
-      else setGrades(null);
+      else {
+        // Preserve unfinished work when only some rows are submitted or published.
+        if (targets.length === editable.length) setGrades(null);
+        setExcluded([]);
+      }
 
       setError(false);
-      setMessage(`${action} by ${actor.name}.`);
+      setMessage(`${action} by ${actor.name}.${attendance ? "" : " Students: " + targets.length}`);
     } catch (e) {
       setError(true);
       setMessage(e.message);
@@ -231,7 +246,7 @@ function AcademicEditor({ page, facultyId, section, date }) {
 
       {locked && (
         <p className="my-4 rounded-lg bg-amber-50 p-3 text-amber-800">
-          Published academic records are locked.
+          All grades for this section are published. An administrator can reopen a specific result under Academic Corrections.
         </p>
       )}
 
@@ -245,6 +260,10 @@ function AcademicEditor({ page, facultyId, section, date }) {
         </p>
       )}
 
+      {!attendance && !locked && <p className="mt-3 text-sm">
+        {editable.length} editable &middot; {ready.length} complete &middot; {chosen.length} selected.
+        Submit or publish checked rows only. Previously published results stay visible until corrected.
+      </p>}
       <input className={field + " my-4 w-full max-w-sm"} aria-label="Search students"
         placeholder="Search by student ID or name" value={query} onChange={e => setQuery(e.target.value)} />
       {attendance ? <>
@@ -262,7 +281,7 @@ function AcademicEditor({ page, facultyId, section, date }) {
           <button className={button} disabled={locked || pending} onClick={() => setMarks(null)}>Restore saved</button>
         </div>
       </> : <>
-        <fieldset disabled={locked || pending} className="flex flex-wrap gap-3">
+        <fieldset disabled={locked || pending || Boolean(published && Object.keys(saved).length)} className="flex flex-wrap gap-3">
           <legend className="mb-2 font-semibold">Assessment weights (%) &middot; {sum(weights)} / 100</legend>
           {components.map((name,i) => <label className="grid gap-1 text-sm" key={name}>{name}
             <NumberField label={name + " weight"} value={weights[i]} max={100}
@@ -279,7 +298,7 @@ function AcademicEditor({ page, facultyId, section, date }) {
         <table className="w-full whitespace-nowrap text-left text-sm [&_td]:p-2 [&_th]:p-2">
           <thead className="bg-slate-100"><tr><th>#</th><th>Student ID</th><th>Student Name</th>
             {attendance ? <>{statuses.map(([name,color]) => <th key={name} className={color}>{name}</th>)}<th>Attendance %</th></> :
-              <>{components.map((name,i) => <th key={name}>{name} / {weights[i]}</th>)}<th>Total Marks</th><th>Letter Grade</th><th>Grade Point</th></>}
+              <><th>Result status</th>{components.map((name,i) => <th key={name}>{name} / {weights[i]}</th>)}<th>Total Marks</th><th>Letter Grade</th><th>Grade Point</th></>}
           </tr></thead>
           <tbody>{roster.map(({id,name},index) => {
             const {total,grade} = preview.get(id);
@@ -293,9 +312,18 @@ function AcademicEditor({ page, facultyId, section, date }) {
                 </td>)}
                 <td>{percentage(data,section.id,id)}</td>
               </> : <>
+                <td>
+                  {finalized(id) ? "Published" : <>
+                    <input className="mr-2" type="checkbox" aria-label={"Select grade for "+id}
+                      checked={Boolean(grade) && !excluded.includes(id)} disabled={pending || !grade}
+                      onChange={e=>setExcluded(e.target.checked?excluded.filter(v=>v!==id):[...excluded,id])}/>
+                    {reasons[id] ? "Reopened" : submitted[id] && !editedGrades && !custom ? "Submitted" : grade ? "Ready" : "Incomplete"}
+                    {reasons[id] && <p className="max-w-52 whitespace-normal text-amber-800">{reasons[id]}</p>}
+                  </>}
+                </td>
                 {components.map((component,i) => <td key={component}>
                   <NumberField label={component + " for " + id} value={scores[id]?.[i]} max={weights[i]}
-                    disabled={locked || pending || !scores[id]} change={n => setGrades({...scores,[id]:scores[id].with(i,n)})}/>
+                    disabled={finalized(id) || pending || !scores[id]} change={n => setGrades({...scores,[id]:scores[id].with(i,n)})}/>
                 </td>)}
                 <td>{total ?? "\u2014"}</td><td>{grade ?? "\u2014"}</td><td>{gradePoints[grade]?.toFixed(2) ?? "\u2014"}</td>
               </>}
@@ -309,10 +337,12 @@ function AcademicEditor({ page, facultyId, section, date }) {
         {!attendance && can("faculty.exportGrades") && <button className={button} onClick={exportGrades}>Export Grades</button>}
         <button className={button} onClick={() => save()}
           disabled={locked || pending || !section.students.length || (attendance ? !!unmarked || invalidDate : invalid || !weightOK)}>
-          {pending ? "Saving..." : attendance ? "Save Attendance" : "Save Draft"}
+          {pending ? "Saving..." : attendance ? (previousAttendance ? "Update Attendance" : "Save Attendance") : "Save Draft"}
         </button>
+        {!attendance && <button className={button} disabled={pending || invalid || !chosen.length}
+          onClick={()=>save(false,true)}>Submit Grades</button>}
         {!attendance && <button className="rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
-          disabled={locked || pending || invalid || !results.length || results.some(r => !r.grade)}
+          disabled={locked || pending || invalid || !chosen.length}
           onClick={() => save(true)}>Publish Grades</button>}
       </div>
     </section>

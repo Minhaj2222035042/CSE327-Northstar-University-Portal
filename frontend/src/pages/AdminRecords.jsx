@@ -1,3 +1,4 @@
+import {usePage} from "./AdminPager";
 import PersonOverview from "./AdminOverview";
 import { useState } from "react";
 import { usePortal } from "../context/usePortal.js";
@@ -45,12 +46,12 @@ export default function AdminRecords({ tab, apply, pending, go }) {
   const [search, setSearch] = useState("");
   const [enrollmentStatus, setEnrollmentStatus] = useState("All");
   const change = (key, value) => setValues(current => ({ ...current, [key]: value }));
-  const sectionOptions = data.sections.filter(item => item.active && item.courseActive)
+  const sectionOptions = data.sections.filter(item => tab==="Enrollments" && item.active && item.courseActive && (!data.currentTerm || !item.semester || item.semester===data.currentTerm.semester))
     .map(item => ({ id: item.id, name: `${item.code} / ${item.section}` }));
   const facultyTab = tab === "Faculty";
   const directory = facultyTab ? "faculty" : "students";
 
-  if (person) return <PersonOverview key={person} directory={directory} id={person} back={()=>open("")}/>;
+
 
   function editRecord(item) {
     setValues(item);
@@ -105,9 +106,11 @@ export default function AdminRecords({ tab, apply, pending, go }) {
       <SelectField label="Student" items={data.students} value={values.studentId} change={id => change("studentId", id)} />
       <SelectField label="Section" items={sectionOptions} value={values.sectionId} change={id => change("sectionId", id)} />
     </>;
+    const people=new Map(data.students.map(s=>[s.id,s]));
+    const sections=new Map(data.sections.map(s=>[s.id,s]));
     rows = data.enrollmentHistory.filter(item => enrollmentStatus === "All" || (item.droppedAt ? "Dropped" : "Enrolled") === enrollmentStatus).map(item => {
-      const student = data.students.find(profile => profile.id === item.studentId);
-      const section = data.sections.find(section => section.id === item.sectionId);
+      const student = people.get(item.studentId);
+      const section = sections.get(item.sectionId);
       const drop = () => {
         if (window.confirm("Drop this course for the student?")) {
           void apply(`/registrations/${encodeURIComponent(item.sectionId)}/drop`, "PATCH", { studentId: item.studentId });
@@ -152,7 +155,8 @@ export default function AdminRecords({ tab, apply, pending, go }) {
     ]);
   }
 
-  const visibleRows = rows.filter(([id, title, details]) => `${id} ${title} ${details}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const [visibleRows,pages] = usePage(rows.filter(([id, title, details]) => `${id} ${title} ${details}`.toLowerCase().includes(search.trim().toLowerCase())),[tab,search,department,account,enrollmentStatus].join("|"));
+  if (person) return <PersonOverview key={person} directory={directory} id={person} back={()=>open("")}/>;
 
   return (
     <div className="space-y-4">
@@ -193,6 +197,7 @@ export default function AdminRecords({ tab, apply, pending, go }) {
             </select>
           )}
         </div>
+        {pages}
         {visibleRows.length ? (
           <ul className="divide-y">
             {visibleRows.map(([id, title, details, edit, label, extra]) => (

@@ -51,3 +51,9 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 /backend/storage/materials/
+
+.env
+.env.*
+!.env.example
+Northstar_All_Actor_Credentials.pdf
+Northstar_Demo_Logins.pdf

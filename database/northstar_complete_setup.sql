@@ -31883,14 +31883,14 @@ FROM (
  SELECT p.student_id,p.section_id,p.term_order,p.is_published,
         ROW_NUMBER() OVER (PARTITION BY p.section_id ORDER BY p.student_id) AS seat_rank
  FROM northstar_history_plan p
- JOIN students st ON CONVERT(st.student_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=p.student_id
- JOIN sections s ON CONVERT(s.section_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=p.section_id
- LEFT JOIN enrollments e ON CONVERT(e.section_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=p.section_id
-    AND CONVERT(e.student_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=p.student_id
+ JOIN students st ON st.student_id=p.student_id
+ JOIN sections s ON s.section_id=p.section_id
+ LEFT JOIN enrollments e ON e.section_id=p.section_id
+    AND e.student_id=p.student_id
  WHERE e.enrollment_id IS NULL AND s.capacity>0
 ) candidate
 JOIN academic_terms t ON t.term_order=candidate.term_order
-JOIN sections s ON CONVERT(s.section_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=candidate.section_id
+JOIN sections s ON s.section_id=candidate.section_id
 LEFT JOIN (
  SELECT section_id,COUNT(*) AS used_seats FROM enrollments
  WHERE dropped_at IS NULL GROUP BY section_id
@@ -31901,8 +31901,8 @@ WHERE candidate.seat_rank<=GREATEST(s.capacity-COALESCE(occupied.used_seats,0),0
 -- so prior demo imports do not retain a post-term enrollment timestamp.
 UPDATE enrollments e
 JOIN northstar_history_plan p
- ON CONVERT(e.student_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=p.student_id
- AND CONVERT(e.section_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=p.section_id
+ ON e.student_id=p.student_id
+ AND e.section_id=p.section_id
 JOIN academic_terms t ON t.term_order=p.term_order
 LEFT JOIN published_grades pg ON pg.section_id=e.section_id AND pg.student_id=e.student_id
 SET e.enrolled_at=TIMESTAMP(t.start_date,'09:00:00')
@@ -31914,8 +31914,8 @@ INSERT IGNORE INTO draft_grades (section_id,student_id,grade,updated_at,graded_b
 SELECT e.section_id,e.student_id,p.grade,TIMESTAMP(t.end_date,'16:00:00'),s.faculty_id
 FROM northstar_history_plan p
 JOIN academic_terms t ON t.term_order=p.term_order
-JOIN enrollments e ON CONVERT(e.section_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=p.section_id
- AND CONVERT(e.student_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=p.student_id
+JOIN enrollments e ON e.section_id=p.section_id
+ AND e.student_id=p.student_id
 JOIN sections s ON s.section_id=e.section_id
 WHERE p.term_order=21 AND e.dropped_at IS NULL AND s.faculty_id IS NOT NULL;
 
@@ -31923,15 +31923,15 @@ INSERT IGNORE INTO published_grades (section_id,student_id,grade,semester,publis
 SELECT e.section_id,e.student_id,p.grade,t.semester,TIMESTAMP(t.end_date,'17:00:00'),s.faculty_id
 FROM northstar_history_plan p
 JOIN academic_terms t ON t.term_order=p.term_order
-JOIN enrollments e ON CONVERT(e.section_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=p.section_id
- AND CONVERT(e.student_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=p.student_id
+JOIN enrollments e ON e.section_id=p.section_id
+ AND e.student_id=p.student_id
 JOIN sections s ON s.section_id=e.section_id
 WHERE p.is_published=1 AND e.dropped_at IS NULL AND s.faculty_id IS NOT NULL;
 
 UPDATE enrollments e
 JOIN northstar_history_plan p
- ON CONVERT(e.student_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=p.student_id
- AND CONVERT(e.section_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=p.section_id
+ ON e.student_id=p.student_id
+ AND e.section_id=p.section_id
 JOIN published_grades pg ON pg.section_id=e.section_id AND pg.student_id=e.student_id
 SET e.completed_at=COALESCE(e.completed_at,pg.published_at)
 WHERE e.dropped_at IS NULL;
@@ -32022,15 +32022,15 @@ DELETE FROM northstar_history_sections;
 INSERT IGNORE INTO northstar_history_sections(section_id,term_order)
 SELECT DISTINCT p.section_id,p.term_order
 FROM northstar_history_plan p
-JOIN enrollments e ON CONVERT(e.section_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=p.section_id
- AND CONVERT(e.student_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=p.student_id
+JOIN enrollments e ON e.section_id=p.section_id
+ AND e.student_id=p.student_id
 WHERE e.dropped_at IS NULL;
 
 INSERT IGNORE INTO attendance_sessions(section_id,session_date,recorded_by_faculty_id,recorded_at)
 SELECT s.section_id,DATE_ADD(t.start_date,INTERVAL d.day_no DAY),s.faculty_id,
  TIMESTAMP(DATE_ADD(t.start_date,INTERVAL d.day_no DAY),'18:00:00')
 FROM northstar_history_sections p
-JOIN sections s ON CONVERT(s.section_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=p.section_id
+JOIN sections s ON s.section_id=p.section_id
 JOIN academic_terms t ON t.term_order=p.term_order
 CROSS JOIN northstar_history_days d
 WHERE s.faculty_id IS NOT NULL
@@ -32056,8 +32056,8 @@ SELECT a.attendance_id,e.student_id,
  END
 FROM northstar_history_plan p
 LEFT JOIN northstar_student_id_map ids ON ids.new_id=p.student_id
-JOIN enrollments e ON CONVERT(e.section_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=p.section_id
- AND CONVERT(e.student_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=p.student_id
+JOIN enrollments e ON e.section_id=p.section_id
+ AND e.student_id=p.student_id
 JOIN academic_terms t ON t.term_order=p.term_order
 JOIN attendance_sessions a ON a.section_id=e.section_id
 WHERE e.dropped_at IS NULL AND a.recorded_by_faculty_id IS NOT NULL
@@ -32074,8 +32074,8 @@ SELECT 'Faculty',f.full_name,f.faculty_id,a.section_id,'Attendance Recorded',
  CONCAT('NH-A:',a.section_id,':',DATE_FORMAT(a.session_date,'%Y%m%d'))
 FROM northstar_history_sections p
 JOIN academic_terms t ON t.term_order=p.term_order
-JOIN attendance_sessions a ON CONVERT(a.section_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=p.section_id
-JOIN faculty f ON CONVERT(f.faculty_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=CONVERT(a.recorded_by_faculty_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
+JOIN attendance_sessions a ON a.section_id=p.section_id
+JOIN faculty f ON f.faculty_id=CONVERT(a.recorded_by_faculty_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
 JOIN attendance_marks m ON m.attendance_id=a.attendance_id
 WHERE a.recorded_at IS NOT NULL AND a.session_date BETWEEN t.start_date AND t.end_date
 GROUP BY f.full_name,f.faculty_id,a.section_id,t.semester,a.session_date,a.recorded_at,a.attendance_id;
@@ -32087,8 +32087,8 @@ SELECT 'Faculty',f.full_name,f.faculty_id,g.section_id,'Grades Published',
  MAX(g.published_at),'Section',g.section_id,CONCAT('NH-G:',g.section_id)
 FROM northstar_history_sections p
 JOIN academic_terms t ON t.term_order=p.term_order
-JOIN published_grades g ON CONVERT(g.section_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=p.section_id
-JOIN faculty f ON CONVERT(f.faculty_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=CONVERT(g.graded_by_faculty_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
+JOIN published_grades g ON g.section_id=p.section_id
+JOIN faculty f ON f.faculty_id=CONVERT(g.graded_by_faculty_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
 GROUP BY f.full_name,f.faculty_id,g.section_id,t.semester;
 
 INSERT IGNORE INTO activity_history
@@ -32097,8 +32097,8 @@ SELECT 'Faculty',f.full_name,f.faculty_id,g.section_id,'Draft Grades Saved',
  JSON_OBJECT('semester','Fall 2026','students_graded',COUNT(g.draft_grade_id)),
  MAX(g.updated_at),'Section',g.section_id,CONCAT('NH-D:',g.section_id)
 FROM northstar_history_sections p
-JOIN draft_grades g ON CONVERT(g.section_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=p.section_id
-JOIN faculty f ON CONVERT(f.faculty_id USING utf8mb4) COLLATE utf8mb4_unicode_ci=CONVERT(g.graded_by_faculty_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
+JOIN draft_grades g ON g.section_id=p.section_id
+JOIN faculty f ON f.faculty_id=CONVERT(g.graded_by_faculty_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
 WHERE p.term_order=21
 GROUP BY f.full_name,f.faculty_id,g.section_id;
 
@@ -32218,6 +32218,37 @@ GROUP BY s.faculty_id,f.full_name,t.term_order,t.semester;
 -- SELECT * FROM v_student_completed_courses WHERE student_id='202411001' ORDER BY term_order,course_code;
 -- SELECT * FROM v_student_attendance_history WHERE student_id='202411001' ORDER BY term_order,course_code;
 -- SELECT * FROM v_faculty_term_history WHERE faculty_id='F001' ORDER BY term_order;
+-- Faculty assessments (safe to apply independently)
+ALTER TABLE draft_grades ADD COLUMN IF NOT EXISTS assessment JSON NULL;
+
+-- Academic workflow upgrade (also safe on earlier local installations)
+ALTER TABLE draft_grades ADD COLUMN IF NOT EXISTS submitted_at DATETIME NULL;
+ALTER TABLE published_grades
+  ADD COLUMN IF NOT EXISTS reopen_reason VARCHAR(500) NULL,
+  ADD COLUMN IF NOT EXISTS reopened_by VARCHAR(20) NULL;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS is_active TINYINT(1) NOT NULL DEFAULT 1;
+ALTER TABLE activity_history
+  ADD INDEX IF NOT EXISTS ns_activity_role_time (source,activity_timestamp,activity_id),
+  ADD INDEX IF NOT EXISTS ns_activity_time (activity_timestamp,activity_id),
+  ADD INDEX IF NOT EXISTS ns_section_activity (section_id,activity_type,activity_timestamp);
+ALTER TABLE sections ADD INDEX IF NOT EXISTS ns_section_term (semester,is_active,faculty_id);
+
+-- Local demonstration only. Existing IDs, salts and passwords are never updated.
+INSERT IGNORE INTO portal_users (user_id,full_name,role,password_salt,password_hash)
+SELECT demo.* FROM (
+SELECT 'A002', 'Demo Administrator 2', 'Admin', '08431e4ce0d83f1a661b0e62a785d801', '2f11bae7116c2433c4755691d13adb10acc92e0d7a9243c2fec1b3735daf0ebd0dd5cfc4ba38b3278d95f0794aec590ad765ab6428d3697fc9dc11d87efcaf9a'
+UNION ALL
+SELECT 'A003', 'Demo Administrator 3', 'Admin', 'f2384bc71ba077e21caa7f6ef75aed85', 'b9f3e62f80da37796e3b6399c90e62571e207acc3f1a360e034356fee29d0afc036fb169a4d1687175efa74d71df7d944cbe653bd558baa6db2c198009c2d933'
+UNION ALL
+SELECT 'A004', 'Demo Administrator 4', 'Admin', '465c696e8dc469088c319bf13781374e', 'cfa2ccf7582e3e72c0d5babc5212fe8b0c3cea829d903db31b9d758d98d84571248d62b25012ed39c62f545873dee75ce7ab9ba5b30c3afa80e0308f5332095b'
+UNION ALL
+SELECT 'A005', 'Demo Administrator 5', 'Admin', '6234de31050891db0f2176d60ff92c20', '4cec3994b3bfccfcb8a2104e0440e3b6fdb95fd0c6d26c90333b307f9c13070e64a5c77bae4653901ebdfdfbb02670dc8a79fdf3164ccd7cb22d2cb0b3fe5b68'
+UNION ALL
+SELECT 'A006', 'Demo Administrator 6', 'Admin', 'e74afe1cc3911ba7b3647948954d8689', '69dc4a0bc999964b610eb7e64314f1a7c8c1bb28d44f36dd9316b1ef3be7ce2ce9225136b80f10f64ae62c93d1d748ec0faab50c4a073b5b91cb4f3504818e91'
+) demo
+WHERE SUBSTRING_INDEX(USER(),'@',-1) IN ('localhost','127.0.0.1','::1')
+  AND EXISTS (SELECT 1 FROM portal_users WHERE user_id='A001' AND role='Admin' AND full_name='Demo Admin');
+
 -- Verification: all 21 semesters, student trimester distribution, and faculty history.
 SELECT term_order,semester,start_date,end_date,term_status FROM academic_terms ORDER BY term_order;
 SELECT academic_status,current_trimester,COUNT(*) AS student_count FROM students
@@ -32239,6 +32270,3 @@ UNION ALL SELECT 'attendance_sessions',COUNT(*) FROM attendance_sessions
 UNION ALL SELECT 'attendance_marks',COUNT(*) FROM attendance_marks
 UNION ALL SELECT 'faculty_activity_history',COUNT(*) FROM activity_history WHERE history_seed_key IS NOT NULL
 UNION ALL SELECT 'student_term_history',COUNT(*) FROM v_student_term_history;
-
--- Faculty assessments (safe to apply independently)
-ALTER TABLE draft_grades ADD COLUMN IF NOT EXISTS assessment JSON NULL;

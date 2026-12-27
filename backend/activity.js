@@ -20,9 +20,9 @@ function clean(value, type) {
 }
 
 async function audit(db, user, { action, type = "Account", id = user.id, sectionId = null,
-  previousValue, newValue, note, status = "Successful", semester }) {
+  previousValue, newValue, note, reason, status = "Successful", semester }) {
   const description = type === "Material" ? note : action.startsWith("Attendance") ? note?.match(/\d{4}-\d{2}-\d{2}/)?.[0] : undefined;
-  const details = { status, semester, description, previousValue: clean(previousValue,type), newValue: clean(newValue,type) };
+  const details = { status, semester, description, reason, previousValue: clean(previousValue,type), newValue: clean(newValue,type) };
   await db.execute(`INSERT INTO activity_history (source, actor_id, actor_name, section_id, activity_type,
     change_details, activity_timestamp, target_type, target_id) VALUES (?,?,?,?,?,?,UTC_TIMESTAMP(),?,?)`,
     [user.role,user.id,user.name || user.id,sectionId,action,JSON.stringify(details),type,id]);
@@ -38,6 +38,7 @@ function format(row) {
   const subject = [item.course,item.sectionNumber && "Section "+item.sectionNumber].filter(Boolean).join(" ");
   const description = [
     item.action,subject || target,
+    ["Grade","Attendance"].includes(item.targetType) && typeof data?.reason==="string" && data.reason,
     item.targetType==="Material" && typeof data?.description==="string" && data.description,
     /^\d{4}-\d{2}-\d{2}$/.test(sessionDate) && sessionDate,
     Number.isInteger(count) && count>0 && count+" students",
@@ -61,7 +62,7 @@ const columns = `h.activity_id id,h.source actorRole,h.actor_id actorId,h.actor_
   h.change_details details,h.section_id section,s.section_number sectionNumber,${course} course,
   ${term} semester,${department} department`;
 
-async function activities(db, q={}, id) {
+async function activities(db, q={}, id, recent=false) {
   const conditions = [], args = [];
   for (const key of ["role","action","department","semester","course","section","status","search","from","to","limit","page","sort"]) {
     if (q[key] != null && !["string","number"].includes(typeof q[key]))
@@ -87,7 +88,9 @@ async function activities(db, q={}, id) {
   const [rows] = await db.execute(`SELECT ${columns} ${source} ${where} ORDER BY h.activity_timestamp ${dir},h.activity_id ${dir}
     LIMIT ${limit} OFFSET ${(page-1)*limit}`,args);
   if (id) return rows[0] && format(rows[0]);
-  const [[count]] = await db.execute("SELECT COUNT(*) n "+source+where,args);
+  if (recent) return {rows:rows.map(format)};
+  const countSource = q.department || q.course || q.section || q.semester ? source : " FROM activity_history h";
+  const [[count]] = await db.execute("SELECT COUNT(*) n "+countSource+where,args);
   return { rows:rows.map(format), total:Number(count.n), page, limit };
 }
 
@@ -104,10 +107,19 @@ async function activitySummary(db) {
 }
 
 async function options(db) {
-  const [rows] = await db.execute(`SELECT DISTINCT h.activity_type action,${department} department,
-    ${term} semester,${course} course,s.section_number section ${source}`);
-  return Object.fromEntries(["action","department","semester","course","section"].map(key =>
-    [key,[...new Set(rows.map(r=>r[key]).filter(Boolean))].sort()]));
+  // Collect independent filter lists without materializing every actor/course combination.
+  const queries = {
+    action:"SELECT DISTINCT activity_type v FROM activity_history",
+    department:"SELECT department v FROM students UNION SELECT department FROM faculty",
+    course:"SELECT course_code v FROM courses",
+    section:"SELECT DISTINCT section_number v FROM sections",
+    semester:"SELECT semester v FROM academic_terms UNION SELECT DISTINCT semester FROM sections",
+  };
+  const lists = await Promise.all(Object.entries(queries).map(async ([key,sql])=>{
+    const [rows] = await db.query(sql);
+    return [key,rows.map(r=>r.v).filter(Boolean).sort()];
+  }));
+  return Object.fromEntries(lists);
 }
 
 module.exports = { audit, activities, activitySummary, options, format };

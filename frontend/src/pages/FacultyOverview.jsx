@@ -118,13 +118,17 @@ export default function FacultyOverview({ page, facultyId, openSection }) {
   const term = data.currentTerm;
   const classes = term && (today < term.startDate || today > term.endDate) ? [] :
     sections.filter(s => s.meetings?.some(m => m.day === weekday));
-  const pending = section => section.students.length && !data.publishedGrades.some(g => g.sectionId === section.id);
+  const pending = section => {
+    const grades = data.publishedGrades.find(g=>g.sectionId===section.id)?.grades;
+    const reopened = data.reopened?.find(g=>g.sectionId===section.id)?.reasons;
+    return section.students.some(s=>!grades?.[s.id] || reopened?.[s.id]);
+  };
   const stats = [
     ["Total Assigned Courses", totalCourses],
     ["Total Assigned Sections", sections.length],
     ["Total Enrolled Students", new Set(sections.flatMap(s => s.students.map(student => student.id))).size],
     ["Today's Classes", classes.length],
-    ["Pending Attendance", classes.filter(s => pending(s) && !data.attendance.some(a => a.sectionId === s.id && a.date === today)).length],
+    ["Pending Attendance", classes.filter(s => s.students.length && !data.attendance.some(a => a.sectionId === s.id && a.date === today)).length],
     ["Pending Grade Submissions", sections.filter(pending).length],
   ];
 
@@ -560,9 +564,7 @@ export default function FacultyOverview({ page, facultyId, openSection }) {
 
               <div className="mt-4 border-t border-slate-100 pt-4">
 
-                {data.publishedGrades.some(
-                  grade => grade.sectionId === section.id
-                ) ? (
+                {section.students.length && !pending(section) ? (
 
                   <span className="rounded-full bg-green-50 px-3 py-1 text-xs font-semibold text-green-700">
                     Grades Published
@@ -571,7 +573,7 @@ export default function FacultyOverview({ page, facultyId, openSection }) {
                 ) : (
 
                   <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
-                    Grades Not Published
+                    Grades Pending
                   </span>
 
                 )}
