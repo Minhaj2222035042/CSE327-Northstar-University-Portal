@@ -36,6 +36,10 @@ function results(rows) {
 }
 
 async function summary(db, id, kind, semester) {
+  if (kind === "attendance" && semester !== undefined &&
+      (typeof semester !== "string" || !/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/.test(semester) || semester !== semester.trim())) {
+    throw Object.assign(new Error("Invalid semester."), { status: 400 });
+  }
   const { enrollmentDrops } = await portalSchema(db);
   const enrolled = `FROM enrollments e JOIN sections s ON s.section_id=e.section_id
     JOIN courses c ON c.course_code=s.course_code

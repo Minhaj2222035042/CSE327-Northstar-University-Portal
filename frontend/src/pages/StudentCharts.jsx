@@ -111,7 +111,7 @@ async function download(type, canvas, rows, title) {
   if (type === "csv") setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-export function Summary({ kind, semester, records }) {
+export function Summary({ kind, semester, records, base = "/student" }) {
   const bars = kind === "attendance";
   const [fetched, setRows] = useState(null);
   const rows = records ?? fetched;
@@ -127,7 +127,7 @@ export function Summary({ kind, semester, records }) {
       busy = true;
       try {
         const query = bars ? "?semester=" + encodeURIComponent(semester) : "";
-        const result = await request("/student/" + kind + "-summary" + query, { signal: controller.signal });
+        const result = await request(base + "/" + kind + "-summary" + query, { signal: controller.signal });
         if (!controller.signal.aborted) {
           setRows(old => JSON.stringify(old) === JSON.stringify(result.rows) ? old : result.rows);
           setError("");
@@ -147,7 +147,7 @@ export function Summary({ kind, semester, records }) {
       document.removeEventListener("visibilitychange", refresh);
       document.removeEventListener("fullscreenchange", resize);
     };
-  }, [kind, bars, semester, records]);
+  }, [kind, bars, semester, records, base]);
   useEffect(() => {
     if (!rows?.length) return;
     const chart = draw(canvas.current, rows, bars, title);
@@ -183,6 +183,6 @@ export function Summary({ kind, semester, records }) {
     {error && <p role="alert">{error}</p>}
   </section>;
 }
-export default function StudentCharts({ semester }) {
-  return <><Summary key={semester} kind="attendance" semester={semester} /><Summary kind="result" /></>;
+export default function StudentCharts({ semester, base }) {
+  return <><Summary base={base} key={semester} kind="attendance" semester={semester} /><Summary base={base} kind="result" /></>;
 }

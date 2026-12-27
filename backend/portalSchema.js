@@ -3,8 +3,8 @@ async function portalSchema(connection) {
     SELECT COLUMN_NAME AS feature
     FROM information_schema.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE() AND (
-      (TABLE_NAME = 'published_grades' AND COLUMN_NAME = 'reopen_reason') OR
-      (TABLE_NAME = 'draft_grades' AND COLUMN_NAME = 'assessment') OR
+      (TABLE_NAME = 'published_grades' AND COLUMN_NAME IN ('reopen_reason','reopened_by')) OR
+      (TABLE_NAME = 'draft_grades' AND COLUMN_NAME IN ('assessment','submitted_at')) OR
       (TABLE_NAME = 'enrollments' AND COLUMN_NAME = 'dropped_at') OR
       (TABLE_NAME = 'sections' AND COLUMN_NAME IN ('semester','planned_classes')) OR
       (TABLE_NAME = 'courses' AND COLUMN_NAME = 'is_active')
@@ -16,7 +16,7 @@ async function portalSchema(connection) {
   `);
   const available = new Set(rows.map(row => row.feature));
   return {
-    corrections: available.has("reopen_reason"),
+    corrections: ["reopen_reason","reopened_by","submitted_at"].every(key => available.has(key)),
     assessments: available.has("assessment"),
     terms: available.has("academic_terms"),
     enrollmentDrops: available.has("dropped_at"),

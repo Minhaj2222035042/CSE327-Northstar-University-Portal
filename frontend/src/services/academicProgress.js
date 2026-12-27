@@ -1,3 +1,4 @@
+import { dayKeys, scheduledMeetings } from "../../../shared/schedule.mjs";
 // Keep this calculation independent of React so it can be unit-tested.
 export function numeric(value) {
   if (typeof value !== "number" && typeof value !== "string") return null;
@@ -100,11 +101,15 @@ export function attendanceTotals(records) {
   return { total, present, late, absent: Math.max(0, total - present - late), percent: total ? 100 * (present + late) / total : null };
 }
 
+export function sectionMeetings(section) {
+  return section.meetings?.length ? section.meetings : scheduledMeetings(section.schedule);
+}
+
 export function weeklyRoutine(sections) {
-  const weekdays = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+  const weekdays = dayKeys;
   const scheduled = [], unscheduled = [];
   for (const section of sections) {
-    const meetings = (section.meetings ?? []).filter(meeting => {
+    const meetings = sectionMeetings(section).filter(meeting => {
       const start = numeric(meeting.start);
       return weekdays.includes(String(meeting.day).toLowerCase()) && start !== null && start >= 0 && start < 1440;
     });

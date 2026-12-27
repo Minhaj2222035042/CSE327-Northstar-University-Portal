@@ -160,8 +160,40 @@ test("student and faculty sessions cannot open administrative reports",async t=>
   const headers={Cookie:"northstar_session="+"a".repeat(64)};
   for(role of ["Student","Faculty"]) {
     for(const path of ["dashboard","students","faculty","students/QA/overview","faculty/QA/overview",
+      "students/QA/attendance-summary","students/QA/result-summary",
       "activities","activities/summary","activities/1"]) {
       assert.equal((await request("/api/admin/"+path,{headers})).status,403);
     }
   }
+});
+
+test("admin charts scope attendance by student and semester and return complete result history", async t => {
+  const headers = { Cookie: "northstar_session=" + "a".repeat(64) };
+  t.mock.method(db, "query", async () => [[]]);
+  t.mock.method(db, "execute", async (sql, params) => {
+    if (sql.includes("portal_sessions")) return [[{ role: "Admin", id: "ADMIN", name: "Admin" }]];
+    const [id, semester] = params;
+    if (sql.startsWith("SELECT student_id")) return [id === "missing" ? [] : [{ id }]];
+    assert.match(sql, /e.student_id=\?/);
+    if (sql.includes("term_status='Completed'")) {
+      return [[{ semester: "Spring 2026", grade: id === "A" ? "A" : "F", credits: 3 },
+        { semester: "Summer 2026", grade: "A", credits: 3 }]];
+    }
+    assert.match(sql, /t.semester=\?/);
+    return [semester === "Fall 2026" ? [] : [{ semester, completed: 4, absent: 0,
+      present: id === "B" ? 1 : semester === "Spring 2026" ? 2 : 3 }]];
+  });
+  const get = path => request("/api/admin/students/" + path, { headers });
+  for (const [id, term, count] of [["A","Spring",2], ["A","Summer",3], ["B","Summer",1]]) {
+    const res = await get(id + "/attendance-summary?semester=" + term + "%202026");
+    assert.equal(res.status, 200);
+    assert.equal(res.body.rows[0].present, count);
+  }
+  for (const id of ["A", "B"]) {
+    const res = await get(id + "/result-summary");
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.rows.map(r => [r.gpa, r.cgpa]), id === "A" ? [[4,4],[4,4]] : [[0,0],[4,2]]);
+  }
+  assert.deepEqual((await get("A/attendance-summary?semester=Fall%202026")).body.rows, []);
+  assert.equal((await get("missing/result-summary")).status, 404);
 });

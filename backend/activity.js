@@ -3,13 +3,15 @@ const day = date => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Dhaka" })
 
 // Only known academic and directory fields belong in the audit trail.
 const fields = new Set(("studentId sectionId facultyId name department title code section capacity schedule room semester " +
-  "full_name course_code section_number schedule_text faculty_id is_active credits active status grade total planned").split(" "));
+  "full_name course_code section_number schedule_text faculty_id is_active credits active status grade points total planned").split(" "));
 function clean(value, type) {
   if (value == null) return undefined;
   if (/payment/i.test(type)) return ["Pending","Verified","Rejected","Paid"].includes(value) ? value : undefined;
   if (Array.isArray(value)) return value.filter(v => ["email","phone"].includes(v));
   if (typeof value !== "object") return ["Section","Semester","Student","Faculty","Course"].includes(type) ? value : undefined;
   return Object.fromEntries(Object.entries(value).flatMap(([key,v]) => {
+    if (type==="Grade" && key==="marks" && Array.isArray(v) && v.length===5 &&
+        v.every(n=>n===null || Number.isFinite(n))) return [[key,v]];
     if (fields.has(key) && typeof v !== "object") return [[key,v]];
     if (/^[\w-]{1,20}$/.test(key) && !/pass|token|secret|key|hash/i.test(key)) {
       if (["Present","Absent","Late","A","A-","B+","B","B-","C+","C","C-","D+","D","F"].includes(v)) return [[key,v]];
@@ -20,9 +22,9 @@ function clean(value, type) {
 }
 
 async function audit(db, user, { action, type = "Account", id = user.id, sectionId = null,
-  previousValue, newValue, note, reason, status = "Successful", semester }) {
+  previousValue, newValue, note, reason, status = "Successful", semester, course }) {
   const description = type === "Material" ? note : action.startsWith("Attendance") ? note?.match(/\d{4}-\d{2}-\d{2}/)?.[0] : undefined;
-  const details = { status, semester, description, reason, previousValue: clean(previousValue,type), newValue: clean(newValue,type) };
+  const details = { status, semester, course, description, reason, previousValue: clean(previousValue,type), newValue: clean(newValue,type) };
   await db.execute(`INSERT INTO activity_history (source, actor_id, actor_name, section_id, activity_type,
     change_details, activity_timestamp, target_type, target_id) VALUES (?,?,?,?,?,?,UTC_TIMESTAMP(),?,?)`,
     [user.role,user.id,user.name || user.id,sectionId,action,JSON.stringify(details),type,id]);
@@ -31,7 +33,7 @@ async function audit(db, user, { action, type = "Account", id = user.id, section
 function format(row) {
   const { details, ...item } = row;
   let data;
-  try { data = JSON.parse(details); } catch { data = null; }
+  try { data = typeof details === "string" ? JSON.parse(details) : details; } catch { data = null; }
   const target = [item.targetType,item.targetId].filter(Boolean).join(" ");
   const sessionDate = data?.session_date || data?.description;
   const count = Number(data?.students_marked ?? data?.students_graded);

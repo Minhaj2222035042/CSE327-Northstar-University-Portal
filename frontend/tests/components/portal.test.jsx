@@ -510,3 +510,160 @@ test("publication locks only that student's grade and leaves attendance editable
   expect(screen.getByLabelText("Quiz for "+student.id)).toBeDisabled();
   expect(screen.getByLabelText("Quiz for QA-OTHER")).toBeEnabled();
 });
+
+test("admin dashboard follows the selected student with scoped charts and no advisor", async () => {
+  const data = snapshot();
+  data.students.push({ ...student, id: "QA-OTHER", name: "Other Student" });
+  const { user, fetch } = mount(path => {
+    if (path === "/api/auth/me") return success({ user: admin });
+    return success({ data });
+  });
+  await user.click(await screen.findByRole("button", { name: "Student: Dashboard" }));
+  expect(screen.queryByText("AI Academic Advisor")).toBeNull();
+  expect(screen.getByText("Result Summary")).toBeVisible();
+  await user.click(within(screen.getByRole("group", { name: "Select semester" })).getByText("Summer 2026"));
+  expect(screen.getByText("Attendance Summary - Summer 2026")).toBeVisible();
+  const previous = fetch.mock.calls.filter(([url]) => url.includes("/QA-STUDENT/") && url.includes("-summary"));
+  expect(previous.length).toBeGreaterThanOrEqual(2);
+  await user.selectOptions(screen.getByRole("combobox", { name: /Select Student/ }), "QA-OTHER");
+  expect(previous.every(([, options]) => options.signal.aborted)).toBe(true);
+  expect(screen.getByText("Welcome, Other Student!")).toBeVisible();
+  expect(screen.queryByText("QA101")).toBeNull();
+  const paths = fetch.mock.calls.map(([url]) => {
+    const { pathname, search } = new URL(url);
+    return pathname + search;
+  });
+  expect(paths).toContain("/api/admin/students/QA-STUDENT/attendance-summary?semester=Summer%202026");
+  expect(paths).toContain("/api/admin/students/QA-OTHER/result-summary");
+  expect(paths.some(path => path.startsWith("/api/admin/students/QA-OTHER/attendance-summary?semester="))).toBe(true);
+  expect(paths.some(path => path.includes("/ai/"))).toBe(false);
+  expect(paths.some(path => path.startsWith("/api/student/"))).toBe(false);
+});
+
+test("academic corrections search enrollment, require a reason and confirm old and new points", async () => {
+  const data = snapshot();
+  data.assessmentPolicy = { weights:[15,10,5,30,40], thresholds:[[93,"A"],[0,"F"]] };
+  const review = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  vi.stubGlobal("confirm",review);
+  const writes = [];
+  let grade = "A";
+  const {user} = mount((path,options) => {
+    if(path === "/api/auth/me") return success({user:admin});
+    if(path.endsWith("/records")) return success({roster:[{...student,grade}],attendance:[]});
+    if(path.endsWith("/corrections")) {
+      writes.push(JSON.parse(options.body));
+      grade = writes[0].grade;
+      return success({});
+    }
+    return success({data});
+  });
+  await user.click(await screen.findByRole("button",{name:"Academic Corrections"}));
+  const search=screen.getByLabelText("Search academic records");
+  for(const term of ["missing",student.id,section.code,section.id,section.semester,faculty.id,student.name]){
+    await user.clear(search);
+    await user.type(search,term);
+    expect(screen.getByLabelText("Correction section").options.length).toBe(term==="missing"?1:2);
+  }
+  await user.selectOptions(screen.getByLabelText("Correction section"),section.id);
+  await user.selectOptions(await screen.findByLabelText("Correction student"),student.id);
+  await user.selectOptions(screen.getByLabelText("Corrected grade"),"B");
+  const save=screen.getByText("Correct published grade");
+  expect(save).toBeDisabled();
+  await user.type(screen.getByLabelText("Correction reason"),"Verified score");
+  await user.click(save);
+  expect(writes).toHaveLength(0);
+  expect(review.mock.calls[0][0]).toMatch(/4.00 points.*3.00 points/);
+  await user.click(save);
+  expect(await screen.findByText(/Published grade .*B .*3.00 points/)).toBeVisible();
+  expect(writes).toEqual([{studentId:student.id,action:"grade",grade:"B",expected:"A",reason:"Verified score"}]);
+});
+
+test("enrollment pickers search indexed records, require selections and submit the original IDs", async () => {
+  const data=snapshot();
+  data.students.push(...Array.from({length:60},(_,i)=>({id:"EX-"+i,name:"Extra "+i})));
+  data.sections.push({...section,id:"OLD",code:"OLD101",active:false});
+  data.enrollmentHistory=[{id:1,studentId:student.id,sectionId:section.id,enrolledAt:"2026-01-01"}];
+  const writes=[];
+  const {user}=mount((path,options)=>{
+    if(path==="/api/auth/me") return success({user:admin});
+    if(path==="/api/registrations") {
+      writes.push(JSON.parse(options.body));
+      return success({});
+    }
+    return success({data});
+  });
+  await user.click(await screen.findByRole("button",{name:"Enrollments"}));
+  const person=screen.getByRole("combobox",{name:"Student"});
+  const course=screen.getByRole("combobox",{name:"Section"});
+  const submit=screen.getByText("Enroll student");
+  await user.click(person);
+  expect(screen.getAllByRole("option").length).toBeLessThan(data.students.length);
+  await user.type(person,"ex-59");
+  expect(screen.getByRole("option",{name:"Extra 59 (EX-59)"})).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(person).toHaveAttribute("aria-expanded","false");
+  await user.clear(person);
+  await user.type(person,"tIoNaL stu");
+  await user.keyboard("{ArrowDown}{Enter}");
+  expect(person).toHaveValue("Fictional Student (QA-STUDENT)");
+  await user.click(screen.getByLabelText("Clear student"));
+  expect(person).toHaveValue("");
+  await user.type(person,"qa-stu");
+  await user.click(screen.getByRole("option",{name:"Fictional Student (QA-STUDENT)"}));
+  await user.type(course,"old101");
+  expect(screen.getByText("No matching results")).toBeVisible();
+  const label="QA101 | 1 | QA Term | Fictional Faculty (QA-FACULTY)";
+  for(const term of ["qa10","assur","1","qa term","qa-fac","nal fac"]){
+    await user.clear(course);
+    await user.type(course,term);
+    expect(screen.getByRole("option",{name:label})).toBeVisible();
+  }
+  expect(submit).toBeDisabled();
+  await user.keyboard("{Enter}");
+  expect(course).toHaveValue(label);
+  await user.click(submit);
+  expect(writes).toEqual([{studentId:student.id,sectionIds:[section.id]}]);
+  expect(screen.getByLabelText("Section")).toHaveValue("");
+  const search=screen.getByLabelText("Search enrollments");
+  for(const term of ["missing","qa-stu","qa-fac","nal fac"]){
+    await user.clear(search);
+    await user.type(search,term);
+    expect(Boolean(screen.queryByText("Drop"))).toBe(term!=="missing");
+  }
+});
+
+test.each([student,faculty,admin])("weekly timetable scopes terms and people for $role", async actor=>{
+  const data=snapshot();
+  data.currentTerm={semester:"Fall 2026"};
+  data.students.push({...student,id:"S2",name:"Second Student"});
+  data.faculty.push({...faculty,id:"F2",name:"Second Faculty"});
+  data.sections=[{...section,semester:"Fall 2026",schedule:"ST 02:40 PM - 04:10 PM",room:"NAC401"},
+    {...section,id:"old",semester:"Spring 2026",active:false,code:"OLD",schedule:"RA 11:20 AM - 12:50 PM"},
+    {...section,id:"other",code:"OTHER",semester:"Fall 2026",facultyId:"F2",schedule:"F 09:00-10:00"}];
+  data.enrollments.push({studentId:student.id,sectionId:"old"},{studentId:"S2",sectionId:"other"});
+  const {user}=mount(path=>path==="/api/auth/me"?success({user:actor}):success({data}));
+  for(const role of actor===admin?["Student","Faculty"]:[actor.role]){
+    const navigate=async page=>user.click(await screen.findByRole("button",{name:actor===admin?role+": "+page:page}));
+    if(role==="Faculty"){
+      await navigate("Dashboard");
+      expect(await screen.findByLabelText("Weekly timetable")).toBeVisible();
+    }
+    await navigate(role==="Student"?"Class Schedule":"Class Routine");
+    const week=within(await screen.findByLabelText("Weekly timetable"));
+    expect(week.getAllByText("QA101")).toHaveLength(2);
+    expect(week.getAllByText("NAC401",{selector:"strong"})).toHaveLength(2);
+    expect(week.getAllByText("View Room Map")).toHaveLength(2);
+    expect(week.queryByText("OTHER")).toBeNull();
+    await user.click(within(screen.getByLabelText("Select semester")).getByText("Spring 2026"));
+    const past=within(screen.getByLabelText("Weekly timetable"));
+    expect(past.getByText("Saturday")).toBeVisible();
+    expect(past.getAllByText("OLD")).toHaveLength(2);
+    expect(past.queryByText("QA101")).toBeNull();
+    if(actor===admin){
+      await user.selectOptions(screen.getByRole("combobox",{name:new RegExp("Select "+role)}),role==="Student"?"S2":"F2");
+      const next=within(screen.getByLabelText("Weekly timetable"));
+      expect(next.getByText("OTHER")).toBeVisible();
+      expect(next.queryByText("OLD")).toBeNull();
+    }
+  }
+});

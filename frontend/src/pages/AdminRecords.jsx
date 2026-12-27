@@ -1,6 +1,7 @@
 import {usePage} from "./AdminPager";
 import PersonOverview from "./AdminOverview";
-import { useState } from "react";
+import EnrollmentPicker from "./EnrollmentPicker";
+import { useMemo, useState } from "react";
 import { usePortal } from "../context/usePortal.js";
 
 const panel = "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
@@ -46,8 +47,41 @@ export default function AdminRecords({ tab, apply, pending, go }) {
   const [search, setSearch] = useState("");
   const [enrollmentStatus, setEnrollmentStatus] = useState("All");
   const change = (key, value) => setValues(current => ({ ...current, [key]: value }));
-  const sectionOptions = data.sections.filter(item => tab==="Enrollments" && item.active && item.courseActive && (!data.currentTerm || !item.semester || item.semester===data.currentTerm.semester))
-    .map(item => ({ id: item.id, name: `${item.code} / ${item.section}` }));
+  const [reset, setReset] = useState(0);
+  const enrollment = useMemo(() => {
+    if (tab !== "Enrollments") return null;
+    const faculty = new Map(data.faculty.map(f => [f.id, f.name]));
+    const students = data.students.map(({id,name}) => {
+      const label = name + " (" + id + ")";
+      return {id, label, search: label.toLowerCase()};
+    });
+    const people = new Map(students.map(s => [s.id,s.label]));
+    const sections = new Map(data.sections.map(s => {
+      const instructor = (s.facultyName || faculty.get(s.facultyId) || "Unassigned") +
+        (s.facultyId ? " (" + s.facultyId + ")" : "");
+      const label = [s.code,s.section,s.semester || "Unspecified",instructor].join(" | ");
+      return [s.id,{id:s.id,label,search:[label,s.title,s.id].join(" ").toLowerCase(),section:s}];
+    }));
+    const eligible = [...sections.values()].filter(({section:s}) => s.active && s.courseActive &&
+      (!data.currentTerm || !s.semester || s.semester === data.currentTerm.semester));
+    const history = data.enrollmentHistory.map(item => {
+      const option = sections.get(item.sectionId);
+      const student = people.get(item.studentId) || item.studentId;
+      const course = option ? option.section.code + " / " + option.section.section : item.sectionId;
+      const status = item.droppedAt ? "Dropped" : "Enrolled";
+      const details = course + " ? " + status + " " + (item.droppedAt || item.enrolledAt).slice(0,10);
+      const text = [item.id,student,details,option?.search].join(" ").toLowerCase();
+      return {item,student,details,status,text};
+    });
+    return {students,eligible,history};
+  }, [data,tab]);
+  const matchingHistory = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return enrollment?.history.filter(row =>
+      (enrollmentStatus === "All" || row.status === enrollmentStatus) && row.text.includes(term));
+  }, [enrollment, enrollmentStatus, search]);
+  const ready = enrollment?.students.some(s=>s.id===values.studentId) &&
+    enrollment.eligible.some(s=>s.id===values.sectionId);
   const facultyTab = tab === "Faculty";
   const directory = facultyTab ? "faculty" : "students";
 
@@ -60,6 +94,7 @@ export default function AdminRecords({ tab, apply, pending, go }) {
 
   function clearForm() {
     setValues({});
+    setReset(n => n+1);
     setEditing(false);
   }
 
@@ -69,6 +104,7 @@ export default function AdminRecords({ tab, apply, pending, go }) {
     if (tab === "Courses") {
       saved = await apply(`/admin/courses/${encodeURIComponent(values.code)}`, "PUT", { title: values.title, credits: values.credits ?? "", mode: editing ? "update" : "create" });
     } else if (tab === "Enrollments") {
+      if (!ready) return;
       saved = await apply("/registrations", "POST", { studentId: values.studentId, sectionIds: [values.sectionId] });
     } else if (tab === "Faculty Payments") {
       saved = await apply("/admin/faculty-payments", "POST", { ...values, allowance: values.allowance || "0", deduction: values.deduction || "0" });
@@ -103,24 +139,11 @@ export default function AdminRecords({ tab, apply, pending, go }) {
     ]);
   } else if (tab === "Enrollments") {
     fields = <>
-      <SelectField label="Student" items={data.students} value={values.studentId} change={id => change("studentId", id)} />
-      <SelectField label="Section" items={sectionOptions} value={values.sectionId} change={id => change("sectionId", id)} />
+      <EnrollmentPicker key={"student"+reset} label="Student" placeholder="Search by name or student ID"
+        options={enrollment.students} value={values.studentId} change={id=>change("studentId",id)} />
+      <EnrollmentPicker key={"section"+reset} label="Section" placeholder="Search course, section, semester or faculty"
+        options={enrollment.eligible} value={values.sectionId} change={id=>change("sectionId",id)} />
     </>;
-    const people=new Map(data.students.map(s=>[s.id,s]));
-    const sections=new Map(data.sections.map(s=>[s.id,s]));
-    rows = data.enrollmentHistory.filter(item => enrollmentStatus === "All" || (item.droppedAt ? "Dropped" : "Enrolled") === enrollmentStatus).map(item => {
-      const student = people.get(item.studentId);
-      const section = sections.get(item.sectionId);
-      const drop = () => {
-        if (window.confirm("Drop this course for the student?")) {
-          void apply(`/registrations/${encodeURIComponent(item.sectionId)}/drop`, "PATCH", { studentId: item.studentId });
-        }
-      };
-      const label = section ? `${section.code} / ${section.section}` : item.sectionId;
-      return [item.id, student ? `${student.name} (${student.id})` : item.studentId,
-        `${label} · ${item.droppedAt ? `Dropped ${item.droppedAt.slice(0, 10)}` : `Enrolled ${item.enrolledAt.slice(0, 10)}`}`,
-        item.droppedAt ? null : drop, "Drop"];
-    });
   } else if (tab === "Faculty Payments") {
     fields = <>
       <SelectField label="Faculty member" items={data.faculty} value={values.facultyId} change={id => change("facultyId", id)} />
@@ -155,14 +178,24 @@ export default function AdminRecords({ tab, apply, pending, go }) {
     ]);
   }
 
-  const [visibleRows,pages] = usePage(rows.filter(([id, title, details]) => `${id} ${title} ${details}`.toLowerCase().includes(search.trim().toLowerCase())),[tab,search,department,account,enrollmentStatus].join("|"));
+  const matches = matchingHistory ?? rows.filter(([id, title, details]) =>
+    `${id} ${title} ${details}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const [pageRows,pages] = usePage(matches,[tab,search,department,account,enrollmentStatus].join("|"));
+  const visibleRows = enrollment ? pageRows.map(({item,student,details}) => {
+    const drop = () => {
+      if (window.confirm("Drop this course for the student?")) {
+        void apply(`/registrations/${encodeURIComponent(item.sectionId)}/drop`, "PATCH", { studentId: item.studentId });
+      }
+    };
+    return [item.id, student, details, item.droppedAt ? null : drop, "Drop"];
+  }) : pageRows;
   if (person) return <PersonOverview key={person} directory={directory} id={person} back={()=>open("")}/>;
 
   return (
     <div className="space-y-4">
       <form className={panel} onSubmit={submit}>
         <div className="grid gap-3 sm:grid-cols-2">{fields}</div>
-        <button className={`${button} mt-4`} disabled={pending}>{tab === "Enrollments" ? "Enroll student" : "Save"}</button>
+        <button className={`${button} mt-4`} disabled={pending || (tab==="Enrollments" && !ready)}>{tab === "Enrollments" ? "Enroll student" : "Save"}</button>
         <button type="button" className={`${field} ml-2`} onClick={clearForm}>Clear</button>
       </form>
       {reviewId && (

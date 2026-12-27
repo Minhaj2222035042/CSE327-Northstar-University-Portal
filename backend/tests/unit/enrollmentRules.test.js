@@ -37,3 +37,21 @@ test("blank, TBA and invalid times do not manufacture a schedule", () => {
     assert.equal(conflictingSection(section(text), [existing]), undefined);
   }
 });
+
+test("compact university codes agree with long days, conflicts and room bookings", async () => {
+  const {scheduledMeetings,completeSchedule}=require("../../enrollmentRules");
+  const {checkBooking}=require("../../classrooms");
+  for (const [code,names,time] of [
+    ["ST","Sun / Tue","02:40 PM - 04:10 PM"],["MW","Monday and Wednesday","09:40 AM - 11:10 AM"],
+    ["RA","Thursday, Saturday","11:20 AM - 12:50 PM"],["F","Friday","13:00-14:30"]
+  ]) {
+    assert.deepEqual(scheduledMeetings(code+" "+time),scheduledMeetings(names+" "+time));
+    assert.ok(completeSchedule(code+" "+time));
+  }
+  const existing={...section("ST 02:40 PM - 04:10 PM"),room:"NAC401",section_id:"one"};
+  const candidate={...section("Tuesday 15:00-16:00"),room:"NAC 401",section_id:"two"};
+  assert.equal(conflictingSection(candidate,[existing]),existing);
+  await assert.rejects(checkBooking({query:async()=>[[existing]]},candidate),/already booked/);
+  assert.equal(completeSchedule("MW 09:40 AM"),false);
+  assert.deepEqual(scheduledMeetings("ST 09:70-11:00"),[]);
+});

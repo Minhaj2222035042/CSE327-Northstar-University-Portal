@@ -1,3 +1,4 @@
+import { sectionMeetings } from "../services/academicProgress.js";
 import { useEffect, useRef, useState } from "react";
 import { usePortal } from "../context/usePortal";
 import RoomMapPopup from "./RoomMapPopup.jsx";
@@ -12,7 +13,7 @@ const fields = {
 const input = "rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900 min-w-0";
 const action = "rounded-lg bg-cyan-50 px-3 py-2 font-semibold text-cyan-900 hover:bg-cyan-100";
 
-export function Room({ section: s }) {
+export function Room({ section: s, compact = false }) {
   const dialog = useRef(null);
   const [opened, setOpened] = useState(false);
   const location = resolveRoom(s);
@@ -23,13 +24,13 @@ export function Room({ section: s }) {
     }
   }
   return <div className="my-2 space-y-2 whitespace-normal text-sm text-slate-800">
-    <div className="break-words">
+    {!compact && <div className="break-words">
       <strong>🚪 {s.room || "Room TBA"}</strong>
       <div>🏢 {location.buildingName} · {displayFloor(location.floor)}</div>
       {location.floorEvidence === "Estimated from room code" && <p className="text-xs text-slate-500">Estimated level</p>}
       {s.roomChangedAt && <strong className="text-amber-800">Room updated {String(s.roomChangedAt).slice(0,10)}</strong>}
-    </div>
-    <button type="button" className={action} onClick={open}>View Room Map</button>
+    </div>}
+    <button type="button" className={compact ? "text-xs font-semibold text-cyan-900 underline underline-offset-2" : action} onClick={open}>View Room Map</button>
     <dialog ref={dialog} onClose={()=>setOpened(false)} aria-label="Room map" className="m-auto max-h-[90dvh] w-[min(94vw,42rem)] overflow-y-auto rounded-2xl bg-white p-4 text-left text-slate-800 shadow-xl backdrop:bg-slate-950/60 sm:p-6">
       <div className="space-y-4 break-words">
         <div className="flex items-start justify-between gap-3">
@@ -59,7 +60,7 @@ export function Upcoming({ sections }) {
   }, []);
   const now = new Date(timestamp + 6*3600000); // Asia/Dhaka
   const minute = now.getUTCHours()*60 + now.getUTCMinutes();
-  const slots = sections.filter(s => s.active).flatMap(section => (section.meetings || []).map(slot => {
+  const slots = sections.filter(s => s.active).flatMap(section => sectionMeetings(section).map(slot => {
     const day = ["sun","mon","tue","wed","thu","fri","sat"].indexOf(slot.day);
     return { section, ...slot, wait: ((day-now.getUTCDay())*1440+slot.start-minute+10080)%10080 };
   })).sort((a,b) => a.wait-b.wait);
@@ -77,15 +78,7 @@ export function Finder({ facultyId, title = "Campus Room Finder" }) {
   const visible = sections.filter(s => [s.code,s.room,s.classroom?.building].some(value =>
     value?.toLowerCase().replaceAll(" ","").includes(q.toLowerCase().replaceAll(" ",""))) &&
     Object.entries(filters).every(([k,v]) => !v || s.classroom?.[k] === v));
-  const days = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
-  const groups = title === "Class Schedule"
-    ? [...days, "Unscheduled"].map(label => {
-      const first = s => s.meetings?.filter(slot => slot.day === label.slice(0,3).toLowerCase())
-        .sort((a,b) => a.start-b.start)[0];
-      return [label, label === "Unscheduled" ? visible.filter(s => !s.meetings?.length)
-        : visible.filter(first).sort((a,b) => first(a).start-first(b).start)];
-    })
-    : title === "Assigned Courses" ? Object.entries(Object.groupBy(visible, s => s.code)) : [["",visible]];
+  const groups = title === "Assigned Courses" ? Object.entries(Object.groupBy(visible, s => s.code)) : [["",visible]];
   return <section className="space-y-5">
     <h2 className="text-2xl font-bold">{title}</h2>
     <div className="flex flex-wrap gap-3">

@@ -7,7 +7,7 @@ import { Room, Upcoming } from "./Rooms";
 import { usePortal } from "../context/usePortal.js";
 import { getEnrolledSections, getStudentAttendance, getStudentGrades } from "../services/portalSelectors.js";
 import { formatGpa, semesterName } from "../services/academicProgress.js";
-import { ProfileAvatar, GpaChart, AttendanceChart } from "./AcademicDashboardWidgets.jsx";
+import { ProfileAvatar } from "./AcademicDashboardWidgets.jsx";
 
 
 
@@ -24,6 +24,8 @@ export default function StudentDashboard() {
   const { selected, options, isCurrent, courses, attendance, progress, provisional, empty, semesterGpa } =
     dashboardSemester(CURRENT_SEMESTER, choice, allCourses, getStudentGrades(data, id),
       getStudentAttendance(data, id), summary);
+  if (!student) return <p>No student selected.</p>;
+  const base = role === "Admin" ? "/admin/students/" + encodeURIComponent(id) : "/student";
   const label = term => term === "Unspecified" ? "Term not recorded" : term;
   const semester = label(selected);
   const stats = [
@@ -82,13 +84,7 @@ export default function StudentDashboard() {
           : empty ? "No academic records available for " + semester + "."
           : semester + " · Semester GPA: " + formatGpa(semesterGpa)}
       </p>
-      {role === "Student" ? <StudentCharts key={`charts-${id}`} semester={selected} /> : <div className="grid gap-5 xl:grid-cols-2">
-        {empty ? <div className="rounded-2xl border border-slate-200 bg-white p-5">
-          <h3 className="text-lg font-bold">GPA &amp; CGPA Trend</h3>
-          <p className="mt-4 text-sm text-slate-500">No results available for {semester}.</p>
-        </div> : <GpaChart progress={progress} />}
-        <AttendanceChart attendance={attendance} />
-      </div>}
+      <StudentCharts key={base} semester={selected} base={base} />
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex items-center justify-between border-b border-slate-100 p-6">

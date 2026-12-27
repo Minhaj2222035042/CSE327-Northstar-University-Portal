@@ -15,6 +15,15 @@ function read(path, handler) {
     res.json({success:true,...data});
   });
 }
+for (const kind of ["attendance", "result"]) {
+  read("/students/:id/" + kind + "-summary", async req => {
+    const [student] = await query(db, "SELECT student_id AS id FROM students WHERE student_id=?", [req.params.id]);
+    if (!student) return null;
+    const semester = kind === "attendance" ? req.query.semester : undefined;
+    return { rows: await summary(db, student.id, kind, semester) };
+  });
+}
+
 read("/activities/summary",async()=>({counts:await activitySummary(db),options:await options(db)}));
 read("/activities/:id",async req=>{
   if (!/^[1-9]\d{0,19}$/.test(req.params.id)) return null;
@@ -74,6 +83,8 @@ for (const [directory,role,key] of [["students","Student","student_id"],["facult
 }
 read("/sections/:id/records",async req=>{
   const schema=await portalSchema(db);
+  if (!schema.corrections || !schema.assessments)
+    throw Object.assign(new Error("Import database/academic_corrections.sql into the portal database."), {status:409});
   const roster=await query(db,`SELECT e.student_id id, st.full_name name,g.grade,g.reopen_reason reason,d.assessment
     FROM enrollments e JOIN students st USING(student_id)
     LEFT JOIN published_grades g USING(section_id,student_id)
@@ -82,6 +93,6 @@ read("/sections/:id/records",async req=>{
   const attendance=await query(db,`SELECT a.session_date day,m.student_id id,m.attendance_status mark
     FROM attendance_sessions a JOIN attendance_marks m USING(attendance_id)
     WHERE a.section_id=? ORDER BY a.session_date DESC`,[req.params.id]);
-  return {roster:roster.map(r=>({...r,assessment:r.assessment?JSON.parse(r.assessment):null})),attendance};
+  return {roster:roster.map(r=>({...r,assessment:typeof r.assessment==="string"?JSON.parse(r.assessment):r.assessment})),attendance};
 });
 module.exports = router;

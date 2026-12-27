@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { formatGpa, numeric, semesterOrder, weeklyRoutine } from "../services/academicProgress.js";
+import { formatGpa, numeric, semesterOrder } from "../services/academicProgress.js";
 
 const panel = "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
 
@@ -102,48 +102,6 @@ export function AttendanceChart({ attendance }) {
         </div>
       </div>
       <p className="mt-4 text-xs text-slate-500">Late is recorded separately from present.</p>
-    </section>
-  );
-}
-
-function timeLabel(minutes) {
-  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-}
-
-export function WeeklyRoutine({ sections, semester }) {
-  const { scheduled, unscheduled } = weeklyRoutine(sections);
-  const names = { sun: "Sunday", mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday" };
-  return (
-    <section className={panel}>
-      <h3 className="text-lg font-bold text-slate-900">Weekly Class Routine</h3>
-      <p className="mt-1 text-sm text-slate-500">{semester} · Assigned sections</p>
-      {!sections.length ? <p className="mt-4 text-sm text-slate-500">No routine available for this semester.</p> : (
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[520px] text-left text-sm">
-            <thead className="bg-slate-50 text-slate-600">
-              <tr>{["Day", "Time", "Course / Section", "Room"].map(label => <th key={label} className="px-4 py-3">{label}</th>)}</tr>
-            </thead>
-            <tbody>
-              {scheduled.map(({ section, day, start, end }, index) => (
-                <tr key={`${section.id}:${day}:${start}:${index}`} className="border-b border-slate-100">
-                  <td className="px-4 py-3">{names[day]}</td>
-                  <td className="px-4 py-3">{timeLabel(start)}{end === null ? "" : ` – ${timeLabel(end)}`}</td>
-                  <td className="px-4 py-3"><strong>{section.code} · Section {section.section}</strong><p className="text-xs text-slate-500">{section.title}</p></td>
-                  <td className="px-4 py-3">{section.room || "TBA"}</td>
-                </tr>
-              ))}
-              {unscheduled.map(section => (
-                <tr key={section.id} className="border-b border-slate-100">
-                  <td className="px-4 py-3">See schedule</td>
-                  <td className="px-4 py-3">{section.schedule || "TBA"}</td>
-                  <td className="px-4 py-3"><strong>{section.code} · Section {section.section}</strong><p className="text-xs text-slate-500">{section.title}</p></td>
-                  <td className="px-4 py-3">{section.room || "TBA"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
     </section>
   );
 }

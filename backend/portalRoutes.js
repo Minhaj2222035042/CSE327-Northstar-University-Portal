@@ -6,7 +6,8 @@ const { requireSession } = require("./authRoutes");
 const { loadPortal, query } = require("./portalData");
 const { portalSchema, currentTerm } = require("./portalSchema");
 const { conflictingSection, missingPrerequisites } = require("./enrollmentRules");
-const { score } = require("./assessment");
+const { score, policy } = require("./assessment");
+const { gradePoints } = require("./academicSummary");
 
 const allowedMarks = new Set(["Present", "Late", "Absent"]);
 
@@ -244,12 +245,7 @@ function submission(value, students, options, complete) {
 for (const kind of ["attendance", "result"]) {
   router.get("/student/" + kind + "-summary", requireSession, async (req, res) => {
     requireCondition(req.user.role === "Student", "Student access required.", 403);
-    const semester = kind === "attendance" ? req.query.semester : undefined;
-    if (semester !== undefined) {
-      requireCondition(typeof semester === "string" && /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/.test(semester)
-        && semester === semester.trim(), "Invalid semester.");
-    }
-    const rows = await require("./studentSummaries").summary(db, req.user.id, kind, semester);
+    const rows = await require("./studentSummaries").summary(db, req.user.id, kind, req.query.semester);
     res.set("Cache-Control", "no-store").json({ success: true, rows });
   });
 }
@@ -321,7 +317,7 @@ router.put("/sections/:sectionId/grades", requireSession, mutation(async (connec
     updated[student] = result;
     await saveAssessment(connection,id,student,result,submit || publish);
     if (publish && final) {
-      await correctGrade(connection,req.user,id,student,final,result,term.semester);
+      await correctGrade(connection,req.user,id,student,final,result,section.semester || term.semester,section.course_code);
     } else if (publish) {
       await query(connection,`INSERT INTO published_grades (section_id,student_id,grade,semester,published_at)
         VALUES (?,?,?,?,UTC_TIMESTAMP())`,[id,student,result.grade,section.semester || term.semester]);
@@ -341,14 +337,16 @@ async function saveAssessment(connection,id,student,result,submitted) {
     [id,student,result.grade,JSON.stringify(result),submitted]);
 }
 
-async function correctGrade(connection,user,id,student,final,result,semester) {
+async function correctGrade(connection,user,id,student,final,result,semester,course,prior) {
   const change = await query(connection,`UPDATE published_grades SET grade=?,published_at=UTC_TIMESTAMP(),
     reopen_reason=NULL,reopened_by=NULL WHERE section_id=? AND student_id=? AND reopen_reason IS NOT NULL`,
     [result.grade,id,student]);
   requireCondition(change.affectedRows===1,"Reopen this grade before correcting it.",409);
   await audit(connection,user,{action:"Published grade corrected",type:"Grade",sectionId:id,id:student,semester,
-    previousValue:{grade:final.grade},newValue:{grade:result.grade},reason:final.reopen_reason});
+    course,previousValue:gradeValue(final.grade,prior),newValue:gradeValue(result.grade,result),reason:final.reopen_reason});
 }
+
+const gradeValue = (grade,assessment) => ({grade, points:gradePoints[grade],total:assessment?.total,marks:assessment?.marks});
 
 // All correction paths lock the same section row as ordinary faculty writes.
 router.post("/admin/sections/:sectionId/corrections",requireSession,mutation(async(connection,req)=>{
@@ -360,35 +358,57 @@ router.post("/admin/sections/:sectionId/corrections",requireSession,mutation(asy
   const schema=await portalSchema(connection);
   const roster=await activeRoster(connection,id,schema.enrollmentDrops);
   requireCondition(roster.some(r=>r.student_id===student),"Student is not on this roster.",404);
-  const event={sectionId:id,id:student,semester:section.semester};
+  const event={sectionId:id,id:student,semester:section.semester,course:section.course_code};
+  const reason=text(req.body.reason,500,"correction reason");
+  const stale="This record changed. Reload the section and review it again.";
   if(action==="attendance"){
-    const reason=text(req.body.reason,500,"correction reason");
+    requireCondition(typeof date==="string" && /^\d{4}-\d{2}-\d{2}$/.test(date),"Choose a session date.");
     requireCondition(allowedMarks.has(mark),"Choose a valid attendance mark.");
     const [record]=await query(connection,`SELECT m.mark_id,m.attendance_status FROM attendance_marks m
       JOIN attendance_sessions a USING(attendance_id) WHERE a.section_id=? AND m.student_id=?
       AND a.session_date=? FOR UPDATE`,[id,student,text(date,10,"session date")]);
     requireCondition(record,"Only existing attendance marks can be corrected.",404);
+    requireCondition(req.body.expected===record.attendance_status,stale,409);
     requireCondition(record.attendance_status!==mark,"Select a different mark.");
     await query(connection,"UPDATE attendance_marks SET attendance_status=? WHERE mark_id=?",[mark,record.mark_id]);
     await audit(connection,req.user,{...event,action:"Attendance corrected",type:"Attendance",note:date,reason,
       previousValue:{status:record.attendance_status},newValue:{status:mark}});
     return;
   }
+  requireCondition(schema.corrections && schema.assessments,"Import database/academic_corrections.sql into the portal database.",409);
   const [final]=await query(connection,`SELECT grade,semester,reopen_reason FROM published_grades
     WHERE section_id=? AND student_id=? FOR UPDATE`,[id,student]);
   requireCondition(final,"Published grade not found.",404);
   event.semester=final.semester || section.semester;
+  if(action==="grade" || action==="correct" || req.body.expected!==undefined){
+    requireCondition(req.body.expected===final.grade,stale,409);
+  }
+  let prior;
+  if(action==="grade" || action==="correct"){
+    const [draft]=await query(connection,"SELECT assessment FROM draft_grades WHERE section_id=? AND student_id=? FOR UPDATE",[id,student]);
+    prior=typeof draft?.assessment==="string"?JSON.parse(draft.assessment):draft?.assessment;
+  }
+  if(action==="grade"){
+    const grade=req.body.grade;
+    requireCondition(typeof grade==="string" && Object.hasOwn(gradePoints,grade) && grade!==final.grade,"Choose a different valid grade.");
+    requireCondition(!prior && !final.reopen_reason,"Use the assessment workflow for this grade.",409);
+    await query(connection,"UPDATE published_grades SET grade=?,published_at=UTC_TIMESTAMP() WHERE section_id=? AND student_id=?",[grade,id,student]);
+    await audit(connection,req.user,{...event,action:"Published grade corrected",type:"Grade",reason,
+      previousValue:gradeValue(final.grade),newValue:gradeValue(grade)});
+    return;
+  }
   if(action==="correct"){
     requireCondition(final.reopen_reason,"Reopen this grade before correcting it.",409);
     const result=score(weights,marks,true);
+    requireCondition(result.grade===req.body.grade && JSON.stringify(prior?.marks ?? null)===JSON.stringify(req.body.previousMarks ?? null),stale,409);
+    requireCondition(JSON.stringify(weights)===JSON.stringify(prior?.weights || policy.weights),"Use the recorded assessment weights.",409);
     await saveAssessment(connection,id,student,result,true);
-    await correctGrade(connection,req.user,id,student,final,result,event.semester);
+    await correctGrade(connection,req.user,id,student,{...final,reopen_reason:reason},result,event.semester,event.course,prior);
     return;
   }
   const open=action==="reopen";
   requireCondition(open || action==="relock","Choose a valid correction action.");
   requireCondition(open===!final.reopen_reason,"This result changed. Refresh and try again.",409);
-  const reason=open?text(req.body.reason,500,"correction reason"):final.reopen_reason;
   await query(connection,"UPDATE published_grades SET reopen_reason=?,reopened_by=? WHERE section_id=? AND student_id=?",
     [open?reason:null,open?req.user.id:null,id,student]);
   await audit(connection,req.user,{...event,type:"Grade",action:open?"Grade reopened":"Grade relocked",reason,

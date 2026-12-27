@@ -1,7 +1,10 @@
 import { localDate } from "../services/academicPolicy.js";
 import SemesterSelector from "./SemesterSelector.jsx";
 import { Room, Upcoming } from "./Rooms";
-import { ProfileAvatar, WeeklyRoutine } from "./AcademicDashboardWidgets.jsx";
+import WeeklyTimetable from "./WeeklyTimetable";
+import {scheduleTerms} from "../services/timetable";
+import {sectionMeetings,semesterName} from "../services/academicProgress";
+import { ProfileAvatar } from "./AcademicDashboardWidgets.jsx";
 import { useState } from "react";
 import { usePortal } from "../context/usePortal.js";
 
@@ -15,10 +18,11 @@ const panel =
 
 export default function FacultyOverview({ page, facultyId, openSection }) {
   const { data, role } = usePortal();
-  const CURRENT_SEMESTER = data.currentTerm?.semester || import.meta.env.VITE_CURRENT_SEMESTER || "Current";
+  const showWeek = page === "Dashboard" || page === "Class Routine";
+  const current = data.currentTerm?.semester || import.meta.env.VITE_CURRENT_SEMESTER;
   const faculty = getFacultyProfile(data, facultyId);
 
-  const [semester, setSemester] = useState(CURRENT_SEMESTER);
+  const [choice, setSemester] = useState("");
   const [sectionId, setSectionId] = useState("");
   const [query, setQuery] = useState("");
   const [courseQuery, setCourseQuery] = useState("");
@@ -27,15 +31,18 @@ export default function FacultyOverview({ page, facultyId, openSection }) {
 
   const isMergedPage = page === "My Courses";
 
-  const isCurrentSemester = semester === CURRENT_SEMESTER;
+
 
   // Get all sections assigned to this faculty.
   const facultySections = data.sections.filter(
     section => section.facultyId === facultyId
   );
 
-  // Include available semesters from academic records.
-  const semesters = [
+  const CURRENT_SEMESTER = showWeek && current ? semesterName(current) : current || "Current";
+  const week = scheduleTerms(facultySections,CURRENT_SEMESTER,choice);
+  const semester = showWeek ? week.semester : choice || CURRENT_SEMESTER;
+  const isCurrentSemester = semester === CURRENT_SEMESTER;
+  const semesters = showWeek ? week.terms : [
     ...new Set([
       CURRENT_SEMESTER,
       ...facultySections
@@ -45,7 +52,7 @@ export default function FacultyOverview({ page, facultyId, openSection }) {
   ];
 
   // Filter sections by the selected semester.
-  const sections = facultySections
+  const sections = (showWeek ? week.sections : facultySections
     .filter(section => {
       if (!section.semester) {
         return isCurrentSemester && section.active !== false;
@@ -55,15 +62,12 @@ export default function FacultyOverview({ page, facultyId, openSection }) {
         section.semester === semester &&
         (!isCurrentSemester || section.active !== false)
       );
-    })
+    }))
     .map(section => ({
       ...section,
+      facultyName: section.facultyName || faculty?.name,
       students: getRoster(data, section.id),
     }));
-
-  const totalCourses = new Set(
-    sections.map(section => section.code)
-  ).size;
 
   const buildings = [...new Set(
     sections.map(section => section.classroom?.building)
@@ -116,16 +120,14 @@ export default function FacultyOverview({ page, facultyId, openSection }) {
   const today = localDate();
   const weekday = ["sun","mon","tue","wed","thu","fri","sat"][new Date(today).getUTCDay()];
   const term = data.currentTerm;
-  const classes = term && (today < term.startDate || today > term.endDate) ? [] :
-    sections.filter(s => s.meetings?.some(m => m.day === weekday));
+  const classes = !isCurrentSemester || term && (today < term.startDate || today > term.endDate) ? [] :
+    sections.filter(s => sectionMeetings(s).some(m => m.day === weekday));
   const pending = section => {
     const grades = data.publishedGrades.find(g=>g.sectionId===section.id)?.grades;
     const reopened = data.reopened?.find(g=>g.sectionId===section.id)?.reasons;
     return section.students.some(s=>!grades?.[s.id] || reopened?.[s.id]);
   };
   const stats = [
-    ["Total Assigned Courses", totalCourses],
-    ["Total Assigned Sections", sections.length],
     ["Total Enrolled Students", new Set(sections.flatMap(s => s.students.map(student => student.id))).size],
     ["Today's Classes", classes.length],
     ["Pending Attendance", classes.filter(s => s.students.length && !data.attendance.some(a => a.sectionId === s.id && a.date === today)).length],
@@ -211,7 +213,7 @@ export default function FacultyOverview({ page, facultyId, openSection }) {
 
         </div>
 
-        {page === "Semester History" && <SemesterSelector semesters={semesters} value={semester} current={CURRENT_SEMESTER} onChange={handleSemesterChange} />}
+        {(showWeek || page === "Semester History") && <SemesterSelector semesters={semesters} value={semester} current={CURRENT_SEMESTER} onChange={handleSemesterChange} />}
 
         {!isCurrentSemester && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
@@ -243,7 +245,7 @@ export default function FacultyOverview({ page, facultyId, openSection }) {
       )}
 
       {/* Semester Statistics */}
-      <section className={page === "Dashboard" ? "grid gap-4 sm:grid-cols-2 xl:grid-cols-3" : "grid gap-4 sm:grid-cols-2"}>
+      {page !== "Class Routine" && <section className={page === "Dashboard" ? "grid gap-4 sm:grid-cols-2 xl:grid-cols-4" : "grid gap-4 sm:grid-cols-2"}>
 
         {(page === "Dashboard" ? stats : [["Assigned Sections", sections.length], ["Total Enrollments", totalEnrollments]]).map(([label, value]) => (
           <div key={label} className={panel}>
@@ -263,9 +265,9 @@ export default function FacultyOverview({ page, facultyId, openSection }) {
           </div>
         ))}
 
-      </section>
+      </section>}
 
-      {page === "Class Routine" && <WeeklyRoutine sections={sections} semester={semester} />}
+      {showWeek && faculty && <WeeklyTimetable key={semester} sections={sections} semester={semester} person={faculty} faculty/>}
 
       {/* Semester History Summary */}
       {page === "Semester History" && (
