@@ -10,16 +10,16 @@ const server = await createServer({ server: { host: "127.0.0.1", port: 5187 },
       import {createRoot} from 'react-dom/client';
       import Charts from './pages/StudentCharts.jsx';
       import './index.css';
-      createRoot(document.querySelector('#root')).render(<Charts/>);`;
+      createRoot(document.querySelector('#root')).render(<Charts semester="Current"/>);`;
   }}] });
 await server.listen();
 let browser;
 try {
-  browser = await chromium.launch();
+  browser = await chromium.launch({ executablePath: process.env.TIMETABLE_BROWSER });
   const page = await browser.newPage();
   page.setDefaultTimeout(12000);
   page.on("pageerror", console.error);
-  await page.route("**/student/*-summary", route => route.fulfill({ json: { success: true,
+  await page.route("**/student/*-summary*", route => route.fulfill({ json: { success: true,
     rows: Array.from({length: 6}, (_, i) => route.request().url().includes("attendance")
       ? { code: "QA101", section:i+1, semester:"Current", present:24, absent:2, remaining:4, planned:30, percentage:92.3 }
       : { semester:"Term " + i, gpa:3, cgpa:3+i/10, earned:3, cumulativeEarned:3*(i+1) }) } }));

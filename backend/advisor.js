@@ -1,6 +1,6 @@
 const {gradePoints,gradeTotals} = require("../shared/grades.mjs");
 const {semesterOrder:termIndex} = require("../shared/semesters.mjs");
-const { portalSchema } = require("./portalSchema");
+const { advisorRows } = require("./repositories/studentRecords");
 
 function analyze(rows, current = process.env.CURRENT_SEMESTER || "Fall 2026") {
   let sessions = 0, attended = 0;
@@ -44,19 +44,7 @@ function analyze(rows, current = process.env.CURRENT_SEMESTER || "Fall 2026") {
 }
 
 async function records(db, id) {
-  const schema = await portalSchema(db);
-  const [rows] = await db.execute(`
-    SELECT c.course_code AS code, c.credits, p.grade, p.semester,
-      EXISTS(SELECT 1 FROM study_materials m WHERE m.section_id=s.section_id) AS hasSlides,
-      COUNT(am.mark_id) AS sessions, COUNT(IF(am.attendance_status IN ('Present','Late'),1,NULL)) AS attended
-    FROM students st JOIN enrollments e ON e.student_id=st.student_id
-    JOIN sections s ON s.section_id=e.section_id JOIN courses c ON c.course_code=s.course_code
-    LEFT JOIN published_grades p ON p.section_id=s.section_id AND p.student_id=st.student_id
-    LEFT JOIN attendance_sessions a ON a.section_id=s.section_id
-    LEFT JOIN attendance_marks am ON am.attendance_id=a.attendance_id AND am.student_id=st.student_id
-    WHERE st.student_id=? ${schema.enrollmentDrops ? "AND e.dropped_at IS NULL" : ""}
-    GROUP BY s.section_id,c.course_code,c.credits,p.grade,p.semester`, [id]);
-  return analyze(rows);
+  return analyze(await advisorRows(db, id));
 }
 
 function target({ credits, points }, goal, hours) {

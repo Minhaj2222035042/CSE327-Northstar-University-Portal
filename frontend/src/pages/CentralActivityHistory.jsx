@@ -1,3 +1,4 @@
+import Pagination from "../components/common/Pagination";
 import { useEffect, useRef, useState } from "react";
 import { request } from "../services/authService";
 import { exportActivities, cells, columns } from "../services/activityExport";
@@ -129,11 +130,9 @@ export default function CentralActivityHistory({initialRole=""}) {
           <td><button className={field} onClick={()=>show(r)}>View Details</button></td>
         </tr>)}</tbody>
       </table></div>}
-      <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
-        <button disabled={filters.page===1} className={field} onClick={()=>change({page:filters.page-1})}>Previous</button>
+      <Pagination page={filters.page} pages={pages} buttonClass={field} onChange={page=>change({page})} className="mt-4 flex flex-wrap items-center gap-3 text-sm">
         Page {filters.page} of {pages} &middot; {result?.total||0} records
-        <button disabled={filters.page>=pages} className={field} onClick={()=>change({page:filters.page+1})}>Next</button>
-      </div>
+      </Pagination>
     </section>
     {detail && <Details row={detail} close={()=>show(null)}/>}
   </div>;

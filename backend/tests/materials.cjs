@@ -13,6 +13,7 @@ async function run() {
     const ddl = sql.match(/CREATE TABLE IF NOT EXISTS study_materials[^;]+/)[0]
       .replace("CREATE TABLE", "CREATE TEMPORARY TABLE").replace(/,\s+FOREIGN KEY[^,\n]+/g, "");
     await conn.query(ddl);
+    await conn.query("CREATE TEMPORARY TABLE activity_history AS SELECT * FROM activity_history AS source_log WHERE 0");
     for (const definition of [
       "sections(section_id varchar(40), course_code varchar(20), section_number int, semester varchar(40), is_active int, faculty_id varchar(20))",
       "courses(course_code varchar(20), course_title varchar(80))",
@@ -107,6 +108,8 @@ async function run() {
     await call('f','DELETE',path,200);
     assert.ok(!exists(key));
     assert.equal((await list('s')).materials.length,0);
+    const [[{ total }]] = await conn.query("SELECT COUNT(*) AS total FROM activity_history WHERE target_type='Material' AND actor_id='f'");
+    assert.ok(total >= 3);
     release();
     console.log("Materials API checks passed");
   } finally {
