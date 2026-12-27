@@ -1,3 +1,4 @@
+import {landscapePdf} from "./pdf.js";
 import {clock} from "./timetable.js";
 
 function identity(model) {
@@ -18,8 +19,7 @@ export function scheduleCsv(model) {
 }
 
 export async function schedulePdf(model) {
-  const {jsPDF}=await import("jspdf");
-  const doc=new jsPDF({orientation:"landscape",format:"a4",unit:"mm"});
+  const doc=await landscapePdf();
   const width=277, gutter=25, cell=(width-gutter)/model.days.length;
   const navy="#0f172a", ink="#1e293b";
   let y;

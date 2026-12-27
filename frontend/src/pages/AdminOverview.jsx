@@ -1,8 +1,10 @@
 import { confirmAction } from "../components/common/confirmAction";
 import Table from "../components/common/DataTable";
 import {usePage} from "./AdminPager";
-import { useState,useEffect } from "react";
-import { API_URL, request } from "../services/authService";
+import RequestState from "../components/common/RequestState";
+import {usePortalQuery} from "../hooks/usePortalQuery";
+import { useState } from "react";
+import { API_URL } from "../services/authService";
 import { localTime } from "../services/activityExport";
 import { Summary } from "./StudentCharts";
 import { usePortal } from "../context/usePortal";
@@ -11,29 +13,13 @@ const panel="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
 const button="rounded-lg bg-cyan-800 px-4 py-2 text-sm font-semibold text-white";
 const field="rounded-lg border border-slate-300 p-2";
 function useReport(path) {
-  const [data,set]=useState(null);
-  const [error,fail]=useState("");
-  useEffect(()=>{
-    const controller=new AbortController();
-    const {signal}=controller;
-    async function load(){
-      try {
-        const next=await request("/admin/"+path,{signal});
-        if(!signal.aborted){set(next);fail("");}
-      } catch(e){if(!signal.aborted) fail(e.message);}
-    }
-    load();
-    const timer=setInterval(()=>{if(!document.hidden) load();},20000);
-    return ()=>{clearInterval(timer);controller.abort();};
-  },[path]);
-  return {data,error};
+  return usePortalQuery("/admin/"+path,20000);
 }
 
 export function AdminDashboard({go,history}) {
   const {data:shared}=usePortal();
   const {data,error}=useReport("dashboard");
-  if(error) return <p role="alert">{error}</p>;
-  if(!data?.counts) return <p>Loading dashboard...</p>;
+  if(error || !data?.counts) return <RequestState error={error} loading="Loading dashboard..."/>;
   const {counts,term,recent}=data;
   return <>
     <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -108,7 +94,7 @@ export default function PersonOverview({directory,id,back}) {
   const {data,error}=useReport(directory+"/"+encodeURIComponent(id)+"/overview");
   return <div className="space-y-4">
     <button className={button} onClick={back}>Back to {role} Management</button>
-    {error?<p role="alert">{error}</p>:!data?<p>Loading profile...</p>:<Profile data={data} faculty={faculty}/>}
+    <RequestState error={error} loading={!data && "Loading profile..."}><Profile data={data} faculty={faculty}/></RequestState>
   </div>;
 }
 function Profile({data,faculty}) {

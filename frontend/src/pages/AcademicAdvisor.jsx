@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import {usePortalQuery} from "../hooks/usePortalQuery";
+import { useState } from "react";
 import { request } from "../services/authService.js";
 
 const base = "/student/ai/";
@@ -6,20 +7,12 @@ const button = "rounded-lg bg-cyan-800 px-4 py-2 font-semibold text-white hover:
 const input = "block w-full min-w-0 rounded-lg border border-slate-300 bg-white p-2";
 
 export default function AcademicAdvisor() {
-  const [stats, setStats] = useState(null);
+  const analysis = usePortalQuery(base + "analysis");
+  const stats = analysis.error ? {} : analysis.data;
   const [goal, setGoal] = useState("");
   const [messages, setMessages] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => {
-    const controller = new AbortController();
-    const update = () => request(base + "analysis", { signal: controller.signal }).then(setStats).catch(() => {
-      if (!controller.signal.aborted) setStats({});
-    });
-    update();
-    const timer = setInterval(update, 30000);
-    return () => { clearInterval(timer); controller.abort(); };
-  }, []);
 
   async function send(path, body = {}) {
     setBusy(true);
