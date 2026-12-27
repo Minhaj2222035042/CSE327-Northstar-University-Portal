@@ -17,9 +17,10 @@ async function checkEnrollmentRules(connection, api, student, studentId, admin) 
   await connection.execute("INSERT INTO advisor_rules VALUES (?, ?, ?)", ["QA110", "QA100", "Fictional prerequisite"]);
   await connection.execute("INSERT INTO draft_grades (section_id, student_id, grade) VALUES (?, ?, 'A')", ["QA-PRE", studentId]);
 
-  const register = (sectionIds, status = 200, cookie = student, body = {}) => api("/api/registrations", {
-    method: "POST", cookie, status, body: { sectionIds, ...body },
+  const register = (sectionIds, status = 200, cookie = admin, body = {}) => api("/api/registrations", {
+    method: "POST", cookie, status, body: { studentId, sectionIds, ...body },
   });
+  await register(["QA-TARGET"],403,student);
   const blocked = await register(["QA-TARGET"], 409);
   assert.match(blocked.data.message, /Missing prerequisite: QA100/);
   assert.match((await register(["QA-TARGET"], 409, admin, { studentId })).data.message, /Missing prerequisite/);
@@ -38,13 +39,13 @@ async function checkEnrollmentRules(connection, api, student, studentId, admin) 
     "SELECT section_id FROM enrollments WHERE student_id = ? AND section_id IN (?, ?)", [studentId, "QA-ADJ", "QA-CLASH"]);
   assert.deepEqual(rows, []);
   await register(["QA-ADJ", "QA-OTHER-TERM"]);
-  await api("/api/registrations/QA-ADJ/drop", { method: "PATCH", cookie: student, body: {} });
-  await api("/api/registrations/QA-TARGET/drop", { method: "PATCH", cookie: student, body: {} });
+  await api("/api/registrations/QA-ADJ/drop", { method: "PATCH", cookie: admin, body: {studentId} });
+  await api("/api/registrations/QA-TARGET/drop", { method: "PATCH", cookie: admin, body: {studentId} });
   await register(["QA-CLASH"]);
   const [[saved]] = await connection.execute(
     "SELECT dropped_at FROM enrollments WHERE student_id = ? AND section_id = ?", [studentId, "QA-CLASH"]);
   assert.equal(saved.dropped_at, null);
-  await api("/api/registrations/QA-CLASH/drop", { method: "PATCH", cookie: student, body: {} });
+  await api("/api/registrations/QA-CLASH/drop", { method: "PATCH", cookie: admin, body: {studentId} });
   const competing = await Promise.all(["QA-CLASH", "QA-TARGET"].map(id => register([id], [200, 409])));
   assert.deepEqual(competing.map(result => result.status).sort(), [200, 409]);
 }

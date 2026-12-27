@@ -31,7 +31,8 @@ async function initializeFixture(connection) {
 }
 
 async function withFixture(work) {
-  assert(process.argv.includes("--reset-test-db"), "Pass --reset-test-db to recreate the isolated fixture.");
+  const fresh = process.argv.includes("--new-test-db");
+  assert(fresh || process.argv.includes("--reset-test-db"), "Choose --new-test-db or --reset-test-db.");
   const { database, ...server } = testDatabaseConfig();
   assert.equal(database, TEST_DATABASE);
   const connection = await mysql.createConnection({ ...server, multipleStatements: true, dateStrings: true });
@@ -41,6 +42,7 @@ async function withFixture(work) {
     const [[existing]] = await connection.execute(
       "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?", [database]);
     if (existing) {
+      assert(!fresh, "The isolated database already exists. No changes were made.");
       await connection.query("USE ??", [database]);
       await verifyTestDatabase(connection);
       await connection.query("DROP DATABASE ??", [database]);

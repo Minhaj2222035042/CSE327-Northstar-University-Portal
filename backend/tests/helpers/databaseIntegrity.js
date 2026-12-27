@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 
 async function checkDatabaseIntegrity(connection) {
   await assert.rejects(
-    connection.execute("INSERT INTO students (student_id, full_name) VALUES (?, ?)", ["2026001", "Duplicate"]),
+    connection.execute("INSERT INTO students (student_id, full_name) VALUES (?, ?)", ["202411001", "Duplicate"]),
     { code: "ER_DUP_ENTRY" },
   );
   await assert.rejects(
@@ -14,7 +14,7 @@ async function checkDatabaseIntegrity(connection) {
     { code: "ER_NO_REFERENCED_ROW_2" },
   );
   await assert.rejects(
-    connection.execute("INSERT INTO enrollments (student_id, section_id) VALUES (?, ?)", ["2026001", "LEGACY"]),
+    connection.execute("INSERT INTO enrollments (student_id, section_id) VALUES (?, ?)", ["202411001", "LEGACY"]),
     { code: "ER_DUP_ENTRY" },
   );
   const [[{ mode }]] = await connection.query("SELECT @@SESSION.sql_mode AS mode");
