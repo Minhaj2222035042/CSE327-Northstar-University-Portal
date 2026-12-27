@@ -1,3 +1,4 @@
+import { confirmAction } from "../components/common/confirmAction";
 import { useState } from "react";
 import { usePortal } from "../context/usePortal.js";
 import { getAssignedSections } from "../services/portalSelectors.js";
@@ -184,8 +185,8 @@ function AcademicEditor({ page, facultyId, section, date }) {
 
   async function save(publish = false, submit = false) {
     if (pending) return;
-    if (attendance && !window.confirm(`Save attendance for ${section.code} section ${section.section} on ${date}?`)) return;
-    if (publish && !window.confirm(`Publish and lock ${chosen.length} selected grades for ${section.code} section ${section.section}?`)) return;
+    if (attendance && !confirmAction(`Save attendance for ${section.code} section ${section.section} on ${date}?`)) return;
+    if (publish && !confirmAction(`Publish and lock ${chosen.length} selected grades for ${section.code} section ${section.section}?`)) return;
     setPending(true);
     try {
       const action = attendance

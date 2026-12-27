@@ -1,3 +1,4 @@
+import { confirmAction } from "../components/common/confirmAction";
 import {usePage} from "./AdminPager";
 import PersonOverview from "./AdminOverview";
 import EnrollmentPicker from "./EnrollmentPicker";
@@ -183,7 +184,7 @@ export default function AdminRecords({ tab, apply, pending, go }) {
   const [pageRows,pages] = usePage(matches,[tab,search,department,account,enrollmentStatus].join("|"));
   const visibleRows = enrollment ? pageRows.map(({item,student,details}) => {
     const drop = () => {
-      if (window.confirm("Drop this course for the student?")) {
+      if (confirmAction("Drop this course for the student?")) {
         void apply(`/registrations/${encodeURIComponent(item.sectionId)}/drop`, "PATCH", { studentId: item.studentId });
       }
     };

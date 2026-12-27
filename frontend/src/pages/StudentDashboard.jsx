@@ -1,3 +1,4 @@
+import StatisticCard from "../components/common/StatisticCard";
 import SemesterSelector from "./SemesterSelector.jsx";
 import AcademicAdvisor from "./AcademicAdvisor";
 import StudentCharts from "./StudentCharts";
@@ -53,22 +54,7 @@ export default function StudentDashboard() {
       {role === "Student" && <AcademicAdvisor key={id} />}
 
       <section className="grid gap-5 sm:grid-cols-2 xl:grid-cols-5">
-        {stats.map((card) => (
-          <div
-            key={card.label}
-            className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
-          >
-            <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-cyan-100 text-xl text-cyan-700">
-              {card.icon}
-            </div>
-            <p className="text-sm text-slate-500">
-              {card.label}
-            </p>
-            <h3 className="mt-1 text-2xl font-bold">
-              {card.value}
-            </h3>
-          </div>
-        ))}
+        {stats.map(card => <StatisticCard key={card.label} {...card} />)}
         <div className="col-span-full min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-5">
           <div className="mb-2 flex items-center justify-between gap-2 text-sm font-semibold text-cyan-800">
             <h3>{isCurrent ? "Current Semester" : "Viewing Semester"}</h3>

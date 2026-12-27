@@ -1,3 +1,4 @@
+import { confirmAction } from "../components/common/confirmAction";
 import { Room } from "./Rooms";
 import { useState } from "react";
 import { usePortal } from "../context/usePortal.js";
@@ -20,7 +21,7 @@ export default function SharedRegistration({ studentId }) {
   );
 
   async function changeEnrollment(section, dropping) {
-    if (pending || (dropping && !window.confirm("Drop this course?"))) return;
+    if (pending || (dropping && !confirmAction("Drop this course?"))) return;
     setPending(true);
     try {
       if (dropping) {

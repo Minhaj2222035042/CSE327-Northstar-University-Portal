@@ -1,3 +1,4 @@
+import StatisticCard from "../components/common/StatisticCard";
 import { localDate } from "../services/academicPolicy.js";
 import SemesterSelector from "./SemesterSelector.jsx";
 import { Room, Upcoming } from "./Rooms";
@@ -248,21 +249,7 @@ export default function FacultyOverview({ page, facultyId, openSection }) {
       {page !== "Class Routine" && <section className={page === "Dashboard" ? "grid gap-4 sm:grid-cols-2 xl:grid-cols-4" : "grid gap-4 sm:grid-cols-2"}>
 
         {(page === "Dashboard" ? stats : [["Assigned Sections", sections.length], ["Total Enrollments", totalEnrollments]]).map(([label, value]) => (
-          <div key={label} className={panel}>
-
-            <p className="text-sm text-slate-500">
-              {label}
-            </p>
-
-            <p className="mt-2 text-3xl font-bold text-slate-900">
-              {value}
-            </p>
-
-            <p className="mt-2 text-xs text-cyan-700">
-              {semester}
-            </p>
-
-          </div>
+          <StatisticCard key={label} label={label} value={value} caption={semester} />
         ))}
 
       </section>}

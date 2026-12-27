@@ -1,3 +1,4 @@
+import { confirmAction } from "../components/common/confirmAction";
 import {useEffect,useState} from "react";
 import {usePortal} from "../context/usePortal";
 import {request} from "../services/authService";
@@ -55,7 +56,7 @@ function Records({section,students}){
     const review=[course.code+" / "+course.section+" / "+(course.semester || "Unspecified"),
       person.name+" ("+student+")",change,payload.marks && "Marks: "+payload.marks.join(", "),
       "Reason: "+payload.reason.trim(),"Confirm this change?"].filter(Boolean).join("\n");
-    if(busy || !window.confirm(review))return;
+    if(busy || !confirmAction(review))return;
     wait(true);
     try{
       await commitChange(url+"/corrections","POST",{studentId:student,expected:person.grade,...payload});

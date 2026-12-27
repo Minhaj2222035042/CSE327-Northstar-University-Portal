@@ -1,3 +1,4 @@
+import { confirmAction } from "../components/common/confirmAction";
 import SemesterSelector from "./SemesterSelector.jsx";
 import { useEffect, useState } from "react";
 import { API_URL, request } from "../services/authService";
@@ -77,7 +78,7 @@ function Library({ id, faculty, rows, reload }) {
   const busy = progress !== null;
   async function save(event, remove) {
     event.preventDefault();
-    if (remove && !window.confirm("Delete " + remove.title + "?")) return;
+    if (remove && !confirmAction("Delete " + remove.title + "?")) return;
     setError("");
     setProgress(0);
     try {

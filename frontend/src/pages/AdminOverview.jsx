@@ -1,3 +1,5 @@
+import { confirmAction } from "../components/common/confirmAction";
+import Table from "../components/common/DataTable";
 import {usePage} from "./AdminPager";
 import { useState,useEffect } from "react";
 import { API_URL, request } from "../services/authService";
@@ -74,7 +76,7 @@ export function SemesterManager({apply,pending}) {
     <form className="mt-5 grid gap-4 sm:grid-cols-2" onSubmit={async e=>{
       e.preventDefault();
       const form=e.currentTarget;
-      if(window.confirm("Complete the current semester and activate the new one?") &&
+      if(confirmAction("Complete the current semester and activate the new one?") &&
         await apply("/admin/semesters","POST",Object.fromEntries(new FormData(form)))) form.reset();
     }}>
       {[["semester","Semester name"],["code","Three-character code"],["start","Start date"],["end","End date"]].map(([name,label],i)=>
@@ -98,13 +100,6 @@ export function PublishedResults() {
     {pages}<Table headers={["Student ID","Name","Course","Section","Semester","Grade"]} rows={visible}/></div>;
 }
 
-function Table({headers,rows}) {
-  if (!rows.length) return <p className="py-3 text-sm text-slate-600">No records available.</p>;
-  return <div className="mt-3 overflow-x-auto"><table className="w-full whitespace-nowrap text-left text-sm [&_td]:p-2 [&_th]:p-2">
-    <thead className="bg-slate-100"><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead>
-    <tbody>{rows.map((row,i)=><tr className="border-b border-slate-100" key={i}>{row.map((v,j)=><td key={j}>{v??"-"}</td>)}</tr>)}</tbody>
-  </table></div>;
-}
 const gpa=n=>n==null?"Unavailable":Number(n).toFixed(2);
 
 export default function PersonOverview({directory,id,back}) {

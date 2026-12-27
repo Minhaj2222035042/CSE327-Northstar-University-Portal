@@ -1,3 +1,4 @@
+import { confirmAction } from "../components/common/confirmAction";
 import AcademicCorrections from "./AcademicCorrections";
 import {usePage} from "./AdminPager";
 import { AdminDashboard, SemesterManager, PublishedResults } from "./AdminOverview";
@@ -99,7 +100,7 @@ export default function AdminPortal({history}) {
   }
 
   function toggleSection(section) {
-    if (section.active && !window.confirm("Archive this section? Existing enrollments are retained.")) return;
+    if (section.active && !confirmAction("Archive this section? Existing enrollments are retained.")) return;
     void apply(`/admin/sections/${encodeURIComponent(section.id)}`, "PATCH", { active: !section.active });
   }
 
