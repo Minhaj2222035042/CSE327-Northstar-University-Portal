@@ -26,7 +26,7 @@ For a physical phone, use the host's Wi-Fi IPv4 address from `ipconfig`. Put the
 
 If Express is explicitly bound to a different LAN interface, set the web `VITE_API_URL` to that same `http://<PC-IPv4>:4000/api` address for local web access. Leave `FRONTEND_ORIGIN` set to the actual browser page origin, ordinarily `http://localhost:5173`. Production builds require a deployed HTTPS API and take the URL from `EXPO_PUBLIC_API_URL` at bundle time. That public variable contains the API URL only. [Expo environment variable reference](https://docs.expo.dev/guides/environment-variables/)
 
-For connection errors, confirm Express and MariaDB are running and confirm the phone can open the health URL. The mobile client accepts a backend URL with or without `/api` and adds the API prefix when needed. Retry session restoration after reconnecting. A drop setup message indicates the connected database lacks the official soft-drop field. See the database rollout section for approval and schema verification. [Implementation report](PHASE4_IMPLEMENTATION_REPORT.md)
+For connection errors, confirm Express and MariaDB are running and confirm the phone can open the health URL. The mobile client accepts a backend URL with or without `/api` and adds the API prefix when needed. Retry session restoration after reconnecting. A drop setup message indicates the connected database lacks the official soft-drop field. See [database setup and verification](../DATABASE_SETUP.md).
 
 ## Run the isolated fixture for Android acceptance
 

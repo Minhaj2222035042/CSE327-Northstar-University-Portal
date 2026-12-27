@@ -1,6 +1,6 @@
 # Phase 3 test cases
 
-Local execution results are recorded in [TEST_REPORT.md](TEST_REPORT.md). **DB** means the guarded MariaDB fixture database with the Phase 1 and Phase 2 upgrades. **Browser** means a fresh Chromium context using that database. **Isolated** means a unit or component test using fictional inputs or mocked API responses.
+See the [testing guide](TESTING_GUIDE.md). **DB** means the guarded MariaDB fixture created from the official setup. **Browser** means a fresh Chromium context using that database. **Isolated** means a unit or component test using fictional inputs or mocked API responses.
 
 | ID | Module and actor | Requirement and objective | Preconditions | Steps and input | Expected result | Actual result and status |
 | --- | --- | --- | --- | --- | --- | --- |

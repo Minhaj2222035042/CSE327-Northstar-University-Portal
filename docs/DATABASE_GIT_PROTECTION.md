@@ -29,7 +29,7 @@ git status -sb
 git diff --check
 # Review and stage the tracked changes in each prompt.
 git add -p
-git add -- docs/DATABASE_GIT_PROTECTION.md docs/DATABASE_STANDARDIZATION_REPORT.md scripts/check-official-database.ps1 scripts/pre-push
+git add -- docs/DATABASE_GIT_PROTECTION.md scripts/check-official-database.ps1 scripts/pre-push
 git diff --cached --name-status
 git diff --cached --check
 $private = git diff --cached --name-only --diff-filter=ACMR |
@@ -41,5 +41,5 @@ if ($LASTEXITCODE -ne 0) { throw 'Staged database verification failed.' }
 git commit -m "Standardize the official Northstar database contract"
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/check-official-database.ps1
 if ($LASTEXITCODE -ne 0) { throw 'Committed database verification failed.' }
-git push origin database-integration
+git push origin HEAD
 ```

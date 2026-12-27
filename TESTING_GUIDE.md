@@ -1,4 +1,4 @@
-﻿# Testing guide
+# Testing guide
 
 Start XAMPP MariaDB and install the repository dependencies. Follow the [official SQL import guide](DATABASE_SETUP.md) for the development database. Automated mutation tests initialize a separate schema from [northstar_complete_setup.sql](database/northstar_complete_setup.sql).
 
@@ -26,4 +26,4 @@ npm.cmd --prefix backend run test:performance
 npm.cmd --prefix backend run test:coverage:integration
 ```
 
-Run these reset commands sequentially. The API suite verifies the official fictional accounts, roles, soft drops, prerequisites, records and shared web/mobile HTTP state. The browser runner starts and stops Vite and Express against the isolated practice fixtures. Follow the [Android setup](docs/MOBILE_SETUP_GUIDE.md) and [device acceptance checklist](docs/PHASE4_TEST_REPORT.md) for on-device checks.
+Run these reset commands sequentially. The API suite verifies the official fictional accounts, roles, soft drops, prerequisites, records and shared web/mobile HTTP state. The browser runner starts and stops Vite and Express against the isolated practice fixtures. Follow the [Android setup](docs/MOBILE_SETUP_GUIDE.md) and [device acceptance checklist](README.md#android-acceptance) for on-device checks.

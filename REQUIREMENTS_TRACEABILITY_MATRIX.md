@@ -1,6 +1,6 @@
 # Phase 3 requirements traceability matrix
 
-Route names follow the [existing API contract](API_DOCUMENTATION.md). IDs refer to [TEST_CASES.md](TEST_CASES.md).
+Route names follow the [existing API contract](docs/API_DOCUMENTATION.md). IDs refer to [TEST_CASES.md](TEST_CASES.md).
 
 | Existing requirement | Application surface | Test cases |
 | --- | --- | --- |
