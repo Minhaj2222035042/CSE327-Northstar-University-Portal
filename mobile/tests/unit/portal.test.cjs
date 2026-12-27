@@ -91,3 +91,18 @@ test('tuition totals follow invoice status and include only verified payments', 
   assert.deepEqual(tuitionSummary(data), { payable: 800, paid: 400, outstanding: 300 });
   assert.deepEqual(tuitionSummary({ ...data, capabilities: { invoices: false } }), { payable: null, paid: 400, outstanding: null });
 });
+
+test('home records scope marks and current GPA to the signed-in student', () => {
+  const { homeRecords } = require('../../src/services/academics.js');
+  const data = {
+    students: [{ id: 'A' }, { id: 'B' }],
+    sections: [{ id: 1, active: true, semester: 'Spring' }],
+    enrollments: [{ studentId: 'A', sectionId: 1 }],
+    attendance: [{ sectionId: 1, date: '2026-01-01', marks: { A: 'Late', B: 'Present' } }],
+    academicSummaries: [{ studentId: 'A', semesters: [{ semester: 'Spring', gpa: 3 }] }],
+  };
+  assert.equal(homeRecords(data, 'A').termGpa, 3);
+  assert.equal(homeRecords(data, 'A').attendance[0].late, 1);
+  assert.deepEqual(homeRecords(data, 'B').attendance, []);
+  assert.equal(homeRecords(data, 'B').termGpa, null);
+});

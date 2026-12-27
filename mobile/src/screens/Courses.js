@@ -5,7 +5,7 @@ import { Button, Card, Message, Page, Spinner, styles } from '../components/ui';
 import SectionCard from '../components/SectionCard';
 import { useEnrollment } from '../hooks/useEnrollment';
 import { usePortal } from '../hooks/useResource';
-import { enrolledSections, seats } from '../utils/portal';
+import { enrolledSections, seats } from '../services/academics';
 
 export function Catalog({ navigation }) {
   const resource = usePortal();

@@ -1,6 +1,5 @@
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
 import { Card, styles } from '../components/ui';
 import { useResource } from '../hooks/useResource';
 
@@ -41,13 +40,9 @@ function Bar({ row }) {
 }
 
 function Summary({ bars }) {
-  const { data, error, refresh } = useResource(bars ? '/student/attendance-summary' : '/student/result-summary', 'rows');
+  const { data, error } = useResource(bars ? '/student/attendance-summary' : '/student/result-summary', 'rows');
   const [available, setAvailable] = useState(0);
   const [selected, setSelected] = useState(null);
-  useFocusEffect(useCallback(() => {
-    const timer = setInterval(refresh, 30000);
-    return () => clearInterval(timer);
-  }, [refresh]));
   const rows = data || [];
   const width = Math.max(116, (available - 42) / Math.max(rows.length, 1));
   const active = rows.find(row => (row.id ?? row.semester) === selected);

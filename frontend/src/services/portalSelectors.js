@@ -1,3 +1,4 @@
+import { enrolledSections as getEnrolledSections, studentAttendance } from "../../../shared/records.js";
 import { gradePoints } from "./academicPolicy.js";
 
 export function getFacultyProfile(data, facultyId) {
@@ -25,34 +26,12 @@ export function getAssignedSections(data, facultyId) {
     }));
 }
 
-export function getEnrolledSections(data, studentId) {
-  const ids = data.enrollments
-    .filter(e => e.studentId === studentId)
-    .map(e => e.sectionId);
-
-  return data.sections.filter(s => ids.includes(s.id));
-}
+export { getEnrolledSections };
 
 export function getStudentAttendance(data, studentId) {
-  return getEnrolledSections(data, studentId).map(section => {
-    const sessions = data.attendance.filter(
-      a => a.sectionId === section.id &&
-        Object.hasOwn(a.marks, studentId)
-    ).map(a => ({ date: a.date, status: a.marks[studentId] }))
-      .sort((a, b) => b.date.localeCompare(a.date));
-
-    return {
-      ...section,
-      sessions,
-      total: sessions.length,
-      late: sessions.filter(
-        a => a.status === "Late"
-      ).length,
-      present: sessions.filter(
-        a => a.status === "Present"
-      ).length,
-    };
-  });
+  return studentAttendance(data, studentId).map(({ section, sessions, present, late }) => ({
+    ...section, sessions, total: sessions.length, late, present,
+  }));
 }
 
 export function getStudentGrades(data, studentId) {

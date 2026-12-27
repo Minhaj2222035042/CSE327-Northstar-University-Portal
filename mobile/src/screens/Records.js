@@ -3,7 +3,8 @@ import { Alert, StyleSheet, Text, View } from 'react-native';
 import { useSession } from '../auth/SessionContext';
 import { Button, Card, colors, Message, Metric, Page, styles } from '../components/ui';
 import { usePortal } from '../hooks/useResource';
-import { attendancePercent, formatTuition, publishedGrades, studentAttendance, tuitionSummary } from '../utils/portal';
+import { attendancePercent, publishedGrades, studentAttendance } from '../services/academics';
+import { formatTuition, tuitionSummary } from '../services/tuition';
 
 export function Records({ navigation }) {
   return <Page>

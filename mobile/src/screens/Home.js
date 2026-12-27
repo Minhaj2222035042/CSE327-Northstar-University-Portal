@@ -5,18 +5,15 @@ import { Text, View } from 'react-native';
 import { useSession } from '../auth/SessionContext';
 import { Button, Card, colors, Metric, Page, styles } from '../components/ui';
 import { usePortal } from '../hooks/useResource';
-import { attendancePercent, enrolledSections, formatMeetingTime, formatTuition, studentAttendance, tuitionSummary, upcomingClasses } from '../utils/portal';
+import { homeRecords, attendancePercent } from '../services/academics';
+import { formatMeetingTime, upcomingClasses } from '../services/schedule';
+import { formatTuition, tuitionSummary } from '../services/tuition';
 
 export default function Home({ navigation }) {
   const resource = usePortal();
   const { session: { user } } = useSession();
   const data = resource.data;
-  const profile = data?.students.find(row => row.id === user.id);
-  const sections = data ? enrolledSections(data, user.id) : [];
-  const terms = [...new Set(sections.filter(row => row.active).map(row => row.semester).filter(Boolean))];
-  const attendance = data ? studentAttendance(data, user.id) : [];
-  const academic = data?.academicSummaries.find(row => row.studentId === user.id);
-  const termGpa = terms.length === 1 ? academic?.semesters.find(row => row.semester === terms[0])?.gpa : null;
+  const { profile, sections, terms, attendance, academic, termGpa } = homeRecords(data, user.id);
   const upcoming = upcomingClasses(sections);
   return <Page resource={resource}>
     <View style={styles.hero}>

@@ -6,7 +6,8 @@ import SectionCard from '../components/SectionCard';
 import { Button, Card, Message, Page, styles } from '../components/ui';
 import { useEnrollment } from '../hooks/useEnrollment';
 import { usePortal } from '../hooks/useResource';
-import { campusWeekday, enrolledSections, formatMeetingTime, weeklyTimetable } from '../utils/portal';
+import { enrolledSections } from '../services/academics';
+import { campusWeekday, formatMeetingTime, weeklyTimetable } from '../services/schedule';
 
 export default function Schedule() {
   const resource = usePortal();

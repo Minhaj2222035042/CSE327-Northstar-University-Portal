@@ -1,7 +1,7 @@
 import { Room } from '../components/Room';
 import { Text } from 'react-native';
 import { Button, Card, styles } from './ui';
-import { seats } from '../utils/portal';
+import { seats } from '../services/academics';
 
 export default function SectionCard({ section, faculty, enrolled, onOpen, onDrop, busy }) {
   return <Card>
