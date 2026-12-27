@@ -1,7 +1,6 @@
-import { dayKeys } from "../../../shared/schedule.mjs";
+import { dayKeys, dayNames } from "../../../shared/schedule.mjs";
 import { weeklyRoutine, semesterName } from "./academicProgress.js";
 
-export const names = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
 const colors = [
   ["#ecfeff","#0e7490"], ["#eff6ff","#1d4ed8"], ["#f5f3ff","#6d28d9"],
   ["#ecfdf5","#047857"], ["#fff7ed","#c2410c"], ["#fdf2f8","#be185d"]
@@ -36,7 +35,7 @@ export function timetable(sections) {
       entry.lane = free<0 ? ends.length : free;
       ends[entry.lane] = entry.end;
     }
-    return {key,name:names[i],entries,lanes:Math.max(1,ends.length)};
+    return {key,name:dayNames[i],entries,lanes:Math.max(1,ends.length)};
   }).filter((d,i)=>i<5 || d.entries.length);
   // Fit the actual teaching day, including early meetings and evening labs.
   const start = sessions.length ? Math.floor(Math.min(...sessions.map(m=>m.start))/60)*60 : 0;

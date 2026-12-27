@@ -1,54 +1,10 @@
-
-const gradePoints = Object.freeze({
-  A: 4,
-  "A-": 3.7,
-  "B+": 3.3,
-  B: 3,
-  "B-": 2.7,
-  "C+": 2.3,
-  C: 2,
-  "C-": 1.7,
-  "D+": 1.3,
-  D: 1,
-  F: 0,
-});
+const {gradePoints,gradeTotals} = require("../shared/grades.mjs");
 
 function totals(grades) {
-  let gradedCredits = 0;
-  let completedCredits = 0;
-  let qualityPoints = 0;
-  let completeCreditData = true;
-
-  for (const { credits, grade } of grades) {
-    const point = gradePoints[grade];
-
-    if (!Number.isFinite(Number(credits)) ||
-        Number(credits) <= 0 ||
-        point === undefined) {
-      completeCreditData = false;
-      continue;
-    }
-
-    const credit = Number(credits);
-    gradedCredits += credit;
-
-    if (grade !== "F") {
-      completedCredits += credit;
-    }
-
-    qualityPoints += credit * point;
-  }
-
-  const gpa =
-    gradedCredits > 0 && completeCreditData
-      ? Number((qualityPoints / gradedCredits).toFixed(2))
-      : null;
-
+  const {gpa,gradedCredits,completedCredits} = gradeTotals(grades);
   return {
-    gpa,
-    gradedCredits,
-    completedCredits,
-    coursesGraded: grades.length,
+    gpa: gpa === null ? null : Number(gpa.toFixed(2)),
+    gradedCredits, completedCredits, coursesGraded:grades.length,
   };
 }
 
@@ -134,11 +90,11 @@ function semesterHistory(sections, enrollments, published, marks) {
   let cumulativeQuality = 0;
 
   for (const term of ordered) {
-    const result = totals(term.grades);
+    const result = gradeTotals(term.grades);
 
     if (result.gpa !== null) {
       cumulativeCredits += result.gradedCredits;
-      cumulativeQuality += result.gpa * result.gradedCredits;
+      cumulativeQuality += result.qualityPoints;
     }
 
     term.cgpa = cumulativeCredits > 0

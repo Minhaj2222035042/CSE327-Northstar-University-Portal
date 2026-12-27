@@ -1,3 +1,4 @@
+import {dayKeys} from "../../../shared/schedule.mjs";
 import StatisticCard from "../components/common/StatisticCard";
 import { localDate } from "../services/academicPolicy.js";
 import SemesterSelector from "./SemesterSelector.jsx";
@@ -119,7 +120,7 @@ export default function FacultyOverview({ page, facultyId, openSection }) {
   ).length;
 
   const today = localDate();
-  const weekday = ["sun","mon","tue","wed","thu","fri","sat"][new Date(today).getUTCDay()];
+  const weekday = dayKeys[new Date(today).getUTCDay()];
   const term = data.currentTerm;
   const classes = !isCurrentSemester || term && (today < term.startDate || today > term.endDate) ? [] :
     sections.filter(s => sectionMeetings(s).some(m => m.day === weekday));

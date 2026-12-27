@@ -1,3 +1,4 @@
+import {dayKeys} from "../../../shared/schedule.mjs";
 import { sectionMeetings } from "../services/academicProgress.js";
 import { useEffect, useRef, useState } from "react";
 import { usePortal } from "../context/usePortal";
@@ -61,7 +62,7 @@ export function Upcoming({ sections }) {
   const now = new Date(timestamp + 6*3600000); // Asia/Dhaka
   const minute = now.getUTCHours()*60 + now.getUTCMinutes();
   const slots = sections.filter(s => s.active).flatMap(section => sectionMeetings(section).map(slot => {
-    const day = ["sun","mon","tue","wed","thu","fri","sat"].indexOf(slot.day);
+    const day = dayKeys.indexOf(slot.day);
     return { section, ...slot, wait: ((day-now.getUTCDay())*1440+slot.start-minute+10080)%10080 };
   })).sort((a,b) => a.wait-b.wait);
   const next = slots[0];

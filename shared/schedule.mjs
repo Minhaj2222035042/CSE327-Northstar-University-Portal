@@ -1,4 +1,5 @@
-export const dayKeys = ["sun","mon","tue","wed","thu","fri","sat"];
+export const dayNames = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+export const dayKeys = dayNames.map(name=>name.slice(0,3).toLowerCase());
 const compact = "SMTWRFA";
 const days = "Sun(?:day)?|Mon(?:day)?|Tue(?:s(?:day)?)?|Wed(?:nesday)?|Thu(?:rs(?:day)?)?|Fri(?:day)?|Sat(?:urday)?|[SMTWRFA]{1,7}";
 const dayGroup = `(?:${days})(?:\\s*(?:[/,&+]|and)\\s*(?:${days}))*`;
@@ -35,4 +36,3 @@ export function completeSchedule(schedule) {
   return scheduledMeetings(schedule).length > 0 && [...schedule.matchAll(meetings)].every(([part]) =>
     scheduledMeetings(part).some(slot => slot.end > slot.start));
 }
-

@@ -34,3 +34,16 @@ test("empty grades and unpublished credit values have an unavailable GPA", () =>
   assert.equal(missing.semesters[0].semester, "Unspecified");
   assert.equal(missing.semesters[0].gpa, null);
 });
+
+test("chart, transcript and advisor agree on mixed credits and failures",()=>{
+  const {results}=require("../../studentSummaries");
+  const {analyze}=require("../../advisor");
+  const grades=["A","B-","F"].map((grade,i)=>({grade,credits:[2,3,1][i],semester:"Spring 2026",
+    studentId:"S",sectionId:String(i),sessions:0,attended:0}));
+  const [student]=studentAcademicSummaries([{id:"S"}],grades.map(r=>({id:r.sectionId,credits:r.credits})),grades,grades);
+  const [trend]=results(grades);
+  assert.equal(student.cgpa,Number(trend.cgpa.toFixed(2)));
+  assert.equal(student.completedCredits,5);
+  assert.equal(student.completedCredits,trend.earned);
+  assert.equal(analyze(grades).cgpa,student.cgpa.toFixed(2));
+});

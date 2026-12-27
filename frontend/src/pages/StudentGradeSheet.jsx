@@ -1,35 +1,12 @@
-
-
-
-function calculateGPA(records) {
-  const totalCredits = records.reduce(
-    (sum, record) => sum + record.credits,
-    0
-  );
-
-  if (totalCredits === 0 || records.some(r => !Number.isFinite(r.credits) || r.credits <= 0)) return "N/A";
-
-  const qualityPoints = records.reduce(
-    (sum, record) => sum + record.credits * record.point,
-    0
-  );
-
-  return (qualityPoints / totalCredits).toFixed(2);
-}
+import {formatGpa, gradeTotals} from "../services/academicProgress";
 
 export default function StudentGradeSheet({ publishedRecords = [], summary }) {
   const gradeRecords = publishedRecords;
   const semesterNames = [...new Set(gradeRecords.map(r => r.semester))];
-  const gradedCredits = summary?.gradedCredits ?? gradeRecords.reduce(
-    (sum, record) => sum + (record.credits ?? 0),
-    0
-  );
-  const completedCredits = summary?.completedCredits ?? gradeRecords.reduce(
-    (sum, record) => sum + (record.grade !== "F" ? record.credits ?? 0 : 0),
-    0
-  );
-
-  const cgpa = summary ? summary.cgpa?.toFixed(2) ?? "N/A" : calculateGPA(gradeRecords);
+  const totals = gradeTotals(gradeRecords);
+  const gradedCredits = summary?.gradedCredits ?? totals.gradedCredits;
+  const completedCredits = summary?.completedCredits ?? totals.completedCredits;
+  const cgpa = formatGpa(summary ? summary.cgpa : totals.gpa);
 
   return (
     <div className="space-y-6">
@@ -89,11 +66,9 @@ export default function StudentGradeSheet({ publishedRecords = [], summary }) {
         );
 
         const term = summary?.semesters.find(item => item.semester === semester);
-        const gpa = term ? term.gpa?.toFixed(2) ?? "N/A" : calculateGPA(records);
-        const semesterCredits = term?.gradedCredits ?? records.reduce(
-          (sum, record) => sum + record.credits,
-          0
-        );
+        const semesterTotals = term ?? gradeTotals(records);
+        const gpa = formatGpa(semesterTotals.gpa);
+        const semesterCredits = semesterTotals.gradedCredits;
 
         return (
           <section

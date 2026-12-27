@@ -1,15 +1,9 @@
-const { gradePoints } = require("./academicSummary");
+const {gradePoints,gradeTotals} = require("../shared/grades.mjs");
+const {semesterOrder:termIndex} = require("../shared/semesters.mjs");
 const { portalSchema } = require("./portalSchema");
 
-function termIndex(term) {
-  const match = /^(spring|summer|fall|autumn|winter)[ -]*(\d{4}|\d{2})$/i.exec(term);
-  if (!match) return null;
-  const year = Number(match[2]) + (match[2].length === 2 ? 2000 : 0);
-  return year * 4 + ["spring","summer","fall","winter"].indexOf(match[1].toLowerCase().replace("autumn","fall"));
-}
-
 function analyze(rows, current = process.env.CURRENT_SEMESTER || "Fall 2026") {
-  let credits = 0, points = 0, sessions = 0, attended = 0;
+  let sessions = 0, attended = 0;
   const terms = new Map();
   const graded = [];
   for (const row of rows) {
@@ -19,19 +13,15 @@ function analyze(rows, current = process.env.CURRENT_SEMESTER || "Fall 2026") {
     const hours = Number(row.credits);
     if (row.credits != null && hours === 0) continue;
     if (!(hours > 0)) throw Object.assign(new Error("Missing course credits."), { status: 409 });
-    const value = hours * gradePoints[row.grade];
-    credits += hours;
-    points += value;
     graded.push(row);
     const index = termIndex(row.semester);
     if (index === null) continue;
-    const term = terms.get(index) || { credits: 0, points: 0 };
-    term.credits += hours;
-    term.points += value;
-    terms.set(index, term);
+    if (!terms.has(index)) terms.set(index, []);
+    terms.get(index).push(row);
   }
+  const {gradedCredits:credits, qualityPoints:points, gpa:overall} = gradeTotals(graded);
   const ordered = [...terms.keys()].sort((a,b) => b-a);
-  const gpa = index => terms.has(index) ? Number((terms.get(index).points / terms.get(index).credits).toFixed(2)) : null;
+  const gpa = index => terms.has(index) ? Number(gradeTotals(terms.get(index)).gpa.toFixed(2)) : null;
   const previous = ordered.find(i => i < termIndex(current));
   const delta = gpa(ordered[0]) - gpa(ordered[1]);
   const weak = graded.sort((a,b) => gradePoints[a.grade] - gradePoints[b.grade])[0];
@@ -39,7 +29,7 @@ function analyze(rows, current = process.env.CURRENT_SEMESTER || "Fall 2026") {
   const slides = rows.find(row => row.hasSlides);
   return {
     credits, points: Number(points.toFixed(6)),
-    cgpa: credits ? (points / credits).toFixed(2) : null,
+    cgpa: overall?.toFixed(2) ?? null,
     previousGpa: gpa(previous)?.toFixed(2) ?? null,
     trend: ordered.length < 2 ? "Need two graded terms" : delta > 0 ? "Improving" : delta < 0 ? "Declining" : "Steady",
     tips: {

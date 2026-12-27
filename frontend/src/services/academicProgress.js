@@ -1,52 +1,7 @@
 import { dayKeys, scheduledMeetings } from "../../../shared/schedule.mjs";
-// Keep this calculation independent of React so it can be unit-tested.
-export function numeric(value) {
-  if (typeof value !== "number" && typeof value !== "string") return null;
-  if (typeof value === "string" && !value.trim()) return null;
-  const n = Number(value);
-  return Number.isFinite(n) ? n : null;
-}
-
-export function semesterName(value) {
-  const text = String(value ?? "").trim();
-  if (!text || text.toLowerCase() === "unspecified") return "Unspecified";
-  const match = /^(spring|summer|fall|autumn|winter)[\s-]*(\d{2}|\d{4})$/i.exec(text);
-  if (!match) return text;
-  const season = match[1].toLowerCase() === "autumn" ? "fall" : match[1].toLowerCase();
-  const year = match[2].length === 2 ? 2000 + Number(match[2]) : Number(match[2]);
-  return season[0].toUpperCase() + season.slice(1) + " " + year;
-}
-
-export function semesterOrder(value) {
-  const match = /^(Spring|Summer|Fall|Winter) (\d{4})$/.exec(semesterName(value));
-  if (!match) return null;
-  return Number(match[2]) * 4 + ["Spring", "Summer", "Fall", "Winter"].indexOf(match[1]);
-}
-
-export function compareSemesters(a, b) {
-  const x = semesterOrder(a), y = semesterOrder(b);
-  if (x === null || y === null) return x === y ? a.localeCompare(b) : x === null ? 1 : -1;
-  return x - y;
-}
-
-export function gradeTotals(records) {
-  let gradedCredits = 0, completedCredits = 0, qualityPoints = 0;
-  let valid = true;
-  for (const record of records) {
-    const credits = numeric(record.credits), point = numeric(record.point);
-    if (credits === null || credits <= 0 || point === null || point < 0 || point > 4) {
-      valid = false;
-      continue;
-    }
-    gradedCredits += credits;
-    qualityPoints += credits * point;
-    if (record.grade !== "F") completedCredits += credits;
-  }
-  return {
-    valid, gradedCredits, completedCredits, qualityPoints,
-    gpa: valid && gradedCredits ? qualityPoints / gradedCredits : null,
-  };
-}
+import { gradeTotals, numeric } from "../../../shared/grades.mjs";
+import { semesterName, semesterOrder, compareSemesters } from "../../../shared/semesters.mjs";
+export {gradeTotals, numeric, semesterName, semesterOrder, compareSemesters};
 
 export function getAcademicProgress(courses, grades, summary) {
   const table = new Map();

@@ -1,4 +1,4 @@
-const { gradePoints } = require("./academicSummary");
+const { gradePoints, gradeTotals } = require("../shared/grades.mjs");
 const { portalSchema } = require("./portalSchema");
 
 function attendance(row) {
@@ -14,20 +14,14 @@ function results(rows) {
   const history = [];
   for (const [semester, courses] of Map.groupBy(rows, row => row.semester)) {
     if (courses.some(c => !Object.hasOwn(gradePoints, c.grade) || c.credits == null)) continue;
-    let attempted = 0, quality = 0, earned = 0;
-    for (const course of courses) {
-      const weight = Number(course.credits);
-      if (weight <= 0) continue;
-      attempted += weight;
-      quality += gradePoints[course.grade] * weight;
-      if (course.grade !== "F") earned += weight;
-    }
-    if (!attempted) continue;
+    const totals = gradeTotals(courses.filter(c=>Number(c.credits)>0));
+    if (totals.gpa === null) continue;
+    const { gradedCredits:attempted, qualityPoints:quality, completedCredits:earned } = totals;
     points += quality;
     credits += attempted;
     cumulativeEarned += earned;
     const previous = history.at(-1);
-    const gpa = quality / attempted, cgpa = points / credits;
+    const gpa = totals.gpa, cgpa = points / credits;
     history.push({ semester, gpa, cgpa, earned, cumulativeEarned,
       gpaChange: previous ? gpa - previous.gpa : null,
       cgpaChange: previous ? cgpa - previous.cgpa : null });
